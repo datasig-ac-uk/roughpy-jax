@@ -1,35 +1,30 @@
 # Build and debug in VSCode devcontainer
 
-The `.devcontainer/` folder provides a consistent build and debug environment that can be run in VSCode locally or in GitHub Codespaces remotely.
+The `.devcontainer/` folder provides build and debug settings for running in VSCode locally or in GitHub Codespaces remotely.
 
 ## Opening devcontainer locally
 
-When you open the cloned RoughPy folder in VSCode, it will detect the `.devcontainer/` folder. Accept the popup to open in a Dev Container or run the editor command `Dev Containers: Reopen in Dev Container`. If the container image needs to be rebuilt, it will take a few extra minutes.
+Open your `roughpy-jax` repo folder in VSCode. It will detect the `.devcontainer/` folder and prompt to open in a Dev Container. Alternatively, run the editor command `Dev Containers: Reopen in Dev Container`.
 
-VSCode will restart inside a container that mounts your checkout folder to `/workspaces/<dirname>`. Be mindful that editing files is affecting this folder on your machine.
+A new devcontainer will take a few minutes to create. The `Dockerfile` sets up a persistent Python environment in `/opt/venv`, outside the bind-mounted workspace, into which RoughPy and the Python-side development dependencies are installed. After the image is built, the devcontainer runs `postCreateCommand` to build and install `roughpy-jax` binaries and set up `pre-commit` hooks.
 
-The devcontainer `Dockerfile` sets up a persistent Python environment in `/opt/venv`, outside the bind-mounted workspace. RoughPy and the Python-side development dependencies are installed into that environment during image build, and `roughpy-jax` itself is installed from the mounted checkout in the devcontainer `postCreateCommand`.
+## Testing python code
 
-On the first run, the project will need to be configured in CMake and additional build dependencies will be fetched by vcpkg. You must wait for this to finish before you can build and run any tests. Progress can be tracked under 'CMake/Build' in the VSCode 'Output' panel.
+Tests can be run individually or together from the VSCode Tests pane. This also supports running tests in debug. Alternatively, tests can be run from a terminal by running `python -m pytest`.
 
+## Debugging in C++
 
-## Building, testing and debugging
+The default build of `roughpy-jax` does not contain debug information, so you need to recompile the `.so` files in the `roughpy_jax/` folder. If you need to do this manually, run the editor command `CMake: Configure` and then `CMake: Build` to replace the files. The launch configuration described below does this automatically.
 
-Run the editor command `CMake: Select Configure Preset` and select `Debug Develop` to compile with debug symbols. Then run `CMake: build`.
-
-The devcontainer automatically installs the pytest and CTest extension, so after building you can launch any of the tests from the VSCode test explorer panel. Alternatively, you can run directly `pytest` directly from the integrated terminal.
-
-VSCode loads debug scenarios from `.vscode/launch.json`. However, developers frequently need to edit this file with changes that should not be committed, so instead it is stored in `.devcontainer/example_launch.json`. Manually copy this over with:
+VSCode debugging scenarios are specified in `.vscode/launch.json`. Developers frequently need to edit this file with changes that should not be added to the repo, so to avoid crosstalk the `.vscode/` folder is git-ignored. To get set up, create one by copying `.devcontainer/example_launch.json`:
 
 ```sh
     mkdir -p .vscode
     cp .devcontainer/example_launch.json .vscode/launch.json
 ```
 
-Select a debug scenario in the Run and Debug panel, add a breakpoint on the code to stop on, and launch with F5.
+Then open the Run and Debug pane and there will be an example `gdb pytest` scenario that runs test_dense_ft_fma under gdb. For example usage, put a breakpoint in the constructor in `third_party/rough_path_primitives/include/rpp/cpu/single_thread/operations/basic/ft_fma.hpp` and when you start the debug session you can step through C++ code.
 
-The three example scenarios are:
+## Running in GitHub Codespaces
 
-- `debugpy pytest` - Debug a specific `pytest` unit test in a python debugger.
-- `gdb pytest` - Start a python test and debug any underlying C++.
-- `gdb gtest` - Debug a specific GTest unit test in a C++ debugger.
+The devcontainer supports running a web-based VSCode instance directly in the browser. In your GitHub fork of the repo, click the Code button at the top right of the commit history, then Codespaces, then Create codespace. This will take a few minutes to set up and then the features above are also available online.

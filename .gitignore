@@ -276,3 +276,5 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 #.idea/
 
+# Do not commit local VSCode developer settings. See .devcontainer/README.md for usage notes.
+.vscode

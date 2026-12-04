@@ -28,27 +28,12 @@
             }
         }
     },
-    "postCreateCommand": "uv pip install --python /opt/venv/bin/python --no-build-isolation -e /workspaces/roughpy-jax && /opt/venv/bin/pre-commit install",
-    // mount ssh folder for git access
-    "mounts": [
-        "source=${localEnv:HOME}/.ssh,target=/root/.ssh,type=bind,consistency=cached"
-    ],
+
+    // Ensure pre-commit hooks are installed for development
+    "postCreateCommand": "uv pip install . && pre-commit install",
 
     // Enable debugging in container
     "capAdd": [
         "SYS_PTRACE"
     ],
-
-    // Run args for CUDA in devcontainer
-    // NOTE: This is required for gpu access when running with podman
-    "runArgs": [
-        "--hooks-dir=/usr/share/containers/oci/hooks.d",
-        "--device", "/dev/nvidia0",
-        "--device", "/dev/nvidiactl",
-        "--device", "/dev/nvidia-modeset",
-        "--device", "/dev/nvidia-uvm",
-        "--device", "/dev/nvidia-uvm-tools",
-        "--env", "NVIDIA_VISIBLE_DEVICES=all",
-        "--env", "NVIDIA_DRIVER_CAPABILITIES=all"
-    ]
 }
