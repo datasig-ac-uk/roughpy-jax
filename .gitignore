@@ -278,3 +278,8 @@ cython_debug/
 
 # Do not commit local VSCode developer settings. See .devcontainer/README.md for usage notes.
 .vscode
+
+# Local build artifacts
+.cmake/
+.skbuild-info.json
+CMakeInit.txt
