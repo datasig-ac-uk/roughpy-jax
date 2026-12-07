@@ -14,4 +14,4 @@ XLA_FFI_Error* cuda_dense_tensor_pairing(XLA_FFI_CallFrame*);
 }
 #endif
 
-#endif //PLATFORMS_CUDA_SRC_CUDA_DENSE_TENSOR_PAIRING_H
+#endif // PLATFORMS_CUDA_SRC_CUDA_DENSE_TENSOR_PAIRING_H

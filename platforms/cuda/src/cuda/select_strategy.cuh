@@ -12,19 +12,24 @@ namespace rpy::jax::cuda {
 using DefaultArch = rpp::gpu::arch::DefaultArchitecture;
 
 
-
-template<typename Accum, typename Arch=DefaultArch, typename Index,typename F>
+template <typename Accum,
+          typename Arch = DefaultArch,
+          typename Index,
+          typename F>
 xla::ffi::Error select_strategy(Index problem_size, F&& func) noexcept {
     if (problem_size < 64) {
-        using Strategy = rpp::gpu::strategies::BlockStrategy<Accum, 32, 256, Arch>;
+        using Strategy =
+            rpp::gpu::strategies::BlockStrategy<Accum, 32, 256, Arch>;
         return map_err(func(Strategy{32}));
     }
     if (problem_size < 128) {
-        using Strategy = rpp::gpu::strategies::BlockStrategy<Accum, 64, 256, Arch>;
+        using Strategy =
+            rpp::gpu::strategies::BlockStrategy<Accum, 64, 256, Arch>;
         return map_err(func(Strategy{64}));
     }
     if (problem_size < 256) {
-        using Strategy = rpp::gpu::strategies::BlockStrategy<Accum, 128, 256, Arch>;
+        using Strategy =
+            rpp::gpu::strategies::BlockStrategy<Accum, 128, 256, Arch>;
         return map_err(func(Strategy{128}));
     }
     using Strategy = rpp::gpu::strategies::BlockStrategy<Accum, 256, 256, Arch>;
@@ -33,4 +38,4 @@ xla::ffi::Error select_strategy(Index problem_size, F&& func) noexcept {
 } // namespace rpy::jax::cuda
 
 
-#endif //ROUGHPY_JAX_CUDA_SELECT_STRATEGY_CUH
+#endif // ROUGHPY_JAX_CUDA_SELECT_STRATEGY_CUH
