@@ -94,6 +94,24 @@ def reference_tensor_embedding(
     return rpj.FreeTensor(out_data, out_basis)
 
 
+def labelled_tensor(width, depth):
+    """Tensor whose coefficients are their flat index + 10.
+
+    Every value is non-zero (a 0 would look like a dropped word) and is
+    visibly a value rather than an index. Used where expected arrays are
+    written out by hand.
+    """
+    basis = rpj.TensorBasis(width, depth)
+    return rpj.FreeTensor(np.arange(basis.size(), dtype=np.float32) + 10, basis)
+
+
+def random_tensor(width, depth, seed):
+    """Tensor with seeded random coefficients, for when values don't matter."""
+    basis = rpj.TensorBasis(width, depth)
+    data = np.random.default_rng(seed).standard_normal(basis.size())
+    return rpj.FreeTensor(data.astype(np.float32), basis)
+
+
 @pytest.fixture(
     params=[
         reference_tensor_embedding,
@@ -108,9 +126,7 @@ def embed_impl(request):
 
 def test_known_example_2_to_3(embed_impl):
     # gen_map: e0 -> e2, e1 -> e0. Output generator e1 is never hit.
-    in_basis = rpj.TensorBasis(2, 3)
-    in_data = np.arange(in_basis.size(), dtype=np.float32) + 10
-    in_tensor = rpj.FreeTensor(in_data, in_basis)
+    in_tensor = labelled_tensor(2, 3)
 
     result = embed_impl(in_tensor, gen_map=[2, 0], out_width=3)
 
@@ -135,4 +151,50 @@ def test_known_example_2_to_3(embed_impl):
 
     assert result.basis.width == 3
     assert result.basis.depth == 3
+    np.testing.assert_array_equal(result.data, expected)
+
+
+def test_identity_map_is_unchanged(embed_impl):
+    in_tensor = random_tensor(3, 3, 1234)
+
+    result = embed_impl(in_tensor, gen_map=[0, 1, 2], out_width=3)
+
+    assert result.basis.width == 3
+    assert result.basis.depth == 3
+    np.testing.assert_array_equal(result.data, in_tensor.data)
+
+
+def test_partial_map_3_to_2(embed_impl):
+    # gen_map: e0 -> e1, e1 dropped, e2 -> e0. Output is narrower than input,
+    # so this guards against assuming out_width >= in_width.
+    in_tensor = labelled_tensor(3, 2)
+
+    result = embed_impl(in_tensor, gen_map=[1, UNMAPPED, 0], out_width=2)
+
+    # Input coefficients by word:
+    #   1: 10
+    #   e0 e1 e2: 11 12 13
+    #   e00 e01 e02 e10 e11 e12 e20 e21 e22: 14..22
+    # Words containing e1 vanish. The rest map letter by letter:
+    #   e00 <- e22, e01 <- e20, e10 <- e02, e11 <- e00.
+    degree_0 = [10]
+    degree_1 = [13, 11]
+    degree_2 = [22, 20, 16, 14]
+    expected = np.array(degree_0 + degree_1 + degree_2, dtype=np.float32)
+
+    assert result.basis.width == 2
+    assert result.basis.depth == 2
+    np.testing.assert_array_equal(result.data, expected)
+
+
+def test_empty_domain_keeps_only_degree_zero(embed_impl):
+    in_tensor = random_tensor(2, 2, 1234)
+
+    result = embed_impl(in_tensor, gen_map=[UNMAPPED, UNMAPPED], out_width=3)
+
+    expected = np.zeros(rpj.TensorBasis(3, 2).size(), dtype=np.float32)
+    expected[0] = in_tensor.data[0]
+
+    assert result.basis.width == 3
+    assert result.basis.depth == 2
     np.testing.assert_array_equal(result.data, expected)
