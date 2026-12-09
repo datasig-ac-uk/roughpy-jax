@@ -198,3 +198,49 @@ def test_empty_domain_keeps_only_degree_zero(embed_impl):
     assert result.basis.width == 3
     assert result.basis.depth == 2
     np.testing.assert_array_equal(result.data, expected)
+
+
+@pytest.mark.parametrize(
+    "gen_map, out_width",
+    [
+        ([2, 0], 3),  # both inputs mapped to one of three (0->2, 1->0)
+        ([1, UNMAPPED, 0], 2),  # partial map
+    ],
+)
+def test_embedding_is_algebra_homomorphism(embed_impl, gen_map, out_width):
+    # u(x y) == u(x) u(y). This checks an algebraic property rather than
+    # individual coefficients, so it is independent of the indexing logic.
+    in_width, depth = len(gen_map), 3
+    x = random_tensor(in_width, depth, seed=1)
+    y = random_tensor(in_width, depth, seed=2)
+
+    def u(t):
+        return embed_impl(t, gen_map=gen_map, out_width=out_width)
+
+    lhs = u(rpj.ft_mul(x, y))
+    rhs = rpj.ft_mul(u(x), u(y))
+
+    np.testing.assert_allclose(lhs.data, rhs.data, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "u_map, mid_width, v_map, out_width",
+    [
+        ([2, 0], 3, [1, UNMAPPED, 0], 2),  # composite [0, 1]
+        ([1, UNMAPPED, 0], 2, [2, UNMAPPED], 3),  # composite [U, U, 2]
+    ],
+)
+def test_embedding_respects_composition(embed_impl, u_map, mid_width, v_map, out_width):
+    # Lifting u then v equals lifting the composite map v . u. A generator
+    # dropped by u, or sent by u to one that v drops, is dropped by v . u.
+    composite = [UNMAPPED if j == UNMAPPED else v_map[j] for j in u_map]
+    x = random_tensor(len(u_map), 3, seed=0)
+
+    two_steps = embed_impl(
+        embed_impl(x, gen_map=u_map, out_width=mid_width),
+        gen_map=v_map,
+        out_width=out_width,
+    )
+    one_step = embed_impl(x, gen_map=composite, out_width=out_width)
+
+    np.testing.assert_array_equal(two_steps.data, one_step.data)
