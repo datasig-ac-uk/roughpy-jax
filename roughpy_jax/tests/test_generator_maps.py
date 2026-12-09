@@ -7,6 +7,9 @@ import pytest
 import roughpy_jax as rpj
 from roughpy_jax.generator_maps import UNMAPPED
 
+# Fixed seed: tests need repeatable values, not randomness.
+SEED = 12345
+
 
 def reference_tensor_embedding(
     in_tensor: rpj.FreeTensor,
@@ -155,7 +158,7 @@ def test_known_example_2_to_3(embed_impl):
 
 
 def test_identity_map_is_unchanged(embed_impl):
-    in_tensor = random_tensor(3, 3, 1234)
+    in_tensor = random_tensor(3, 3, seed=SEED)
 
     result = embed_impl(in_tensor, gen_map=[0, 1, 2], out_width=3)
 
@@ -188,7 +191,7 @@ def test_partial_map_3_to_2(embed_impl):
 
 
 def test_empty_domain_keeps_only_degree_zero(embed_impl):
-    in_tensor = random_tensor(2, 2, 1234)
+    in_tensor = random_tensor(2, 2, seed=SEED)
 
     result = embed_impl(in_tensor, gen_map=[UNMAPPED, UNMAPPED], out_width=3)
 
@@ -211,8 +214,8 @@ def test_embedding_is_algebra_homomorphism(embed_impl, gen_map, out_width):
     # u(x y) == u(x) u(y). This checks an algebraic property rather than
     # individual coefficients, so it is independent of the indexing logic.
     in_width, depth = len(gen_map), 3
-    x = random_tensor(in_width, depth, seed=1)
-    y = random_tensor(in_width, depth, seed=2)
+    x = random_tensor(in_width, depth, seed=SEED)
+    y = random_tensor(in_width, depth, seed=SEED + 1)  # differ from x
 
     def u(t):
         return embed_impl(t, gen_map=gen_map, out_width=out_width)
@@ -234,7 +237,7 @@ def test_embedding_respects_composition(embed_impl, u_map, mid_width, v_map, out
     # Lifting u then v equals lifting the composite map v . u. A generator
     # dropped by u, or sent by u to one that v drops, is dropped by v . u.
     composite = [UNMAPPED if j == UNMAPPED else v_map[j] for j in u_map]
-    x = random_tensor(len(u_map), 3, seed=0)
+    x = random_tensor(len(u_map), 3, seed=SEED)
 
     two_steps = embed_impl(
         embed_impl(x, gen_map=u_map, out_width=mid_width),
@@ -259,7 +262,7 @@ def test_embedding_respects_composition(embed_impl, u_map, mid_width, v_map, out
 def test_invalid_gen_map_raises(embed_impl, gen_map, out_width):
     # All on a width-2 input. Several UNMAPPED entries are valid, which the
     # empty-domain test covers.
-    in_tensor = random_tensor(2, 2, seed=0)
+    in_tensor = random_tensor(2, 2, seed=SEED)
 
     with pytest.raises(ValueError):
         embed_impl(in_tensor, gen_map=gen_map, out_width=out_width)
