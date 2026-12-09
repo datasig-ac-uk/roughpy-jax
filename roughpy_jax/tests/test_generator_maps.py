@@ -2,6 +2,7 @@ from collections.abc import Sequence
 from itertools import product
 
 import numpy as np
+import pytest
 
 import roughpy_jax as rpj
 from roughpy_jax.generator_maps import UNMAPPED
@@ -93,30 +94,45 @@ def reference_tensor_embedding(
     return rpj.FreeTensor(out_data, out_basis)
 
 
-def test_reference_tensor_embedding():
+@pytest.fixture(
+    params=[
+        reference_tensor_embedding,
+        # tensor_embedding,  # add when the production version exists
+    ],
+    ids=lambda f: f.__name__,
+)
+def embed_impl(request):
+    """Each implementation under test, so contract tests run against all."""
+    return request.param
+
+
+def test_known_example_2_to_3(embed_impl):
+    # gen_map: e0 -> e2, e1 -> e0. Output generator e1 is never hit.
     in_basis = rpj.TensorBasis(2, 3)
-    in_tensor = rpj.FreeTensor(
-        np.arange(in_basis.size()) + 10,
-        in_basis,
-    )
+    in_data = np.arange(in_basis.size(), dtype=np.float32) + 10
+    in_tensor = rpj.FreeTensor(in_data, in_basis)
 
-    result = reference_tensor_embedding(
-        in_tensor,
-        gen_map=[2, 0],
-        out_width=3,
-    )
+    result = embed_impl(in_tensor, gen_map=[2, 0], out_width=3)
 
+    # Input coefficients by word:
+    #   1: 10
+    #   e0 e1: 11 12
+    #   e00 e01 e10 e11: 13..16
+    #   e000 .. e111: 17..24
+    # Each expected block below lists the output words of that degree in
+    # order, e.g. e0e1 (14) -> e2e0 sits at offset 2*3 + 0 = 6 of degree 2.
+    # fmt: off
     degree_0 = [10]
     degree_1 = [12, 0, 11]
     degree_2 = [16, 0, 15, 0, 0, 0, 14, 0, 13]
-    # fmt: off
     degree_3 = [
-        24, 0, 23, 0, 0, 0, 22, 0, 21,
-        0, 0, 0, 0, 0, 0, 0, 0, 0,
-        20, 0, 19, 0, 0, 0, 18, 0, 17,
+        24, 0, 23, 0, 0, 0, 22, 0, 21,  # e0..
+        0, 0, 0, 0, 0, 0, 0, 0, 0,      # e1..
+        20, 0, 19, 0, 0, 0, 18, 0, 17,  # e2..
     ]
     # fmt: on
+    expected = np.array(degree_0 + degree_1 + degree_2 + degree_3, dtype=np.float32)
 
-    expected = np.array(degree_0 + degree_1 + degree_2 + degree_3)
-
+    assert result.basis.width == 3
+    assert result.basis.depth == 3
     np.testing.assert_array_equal(result.data, expected)
