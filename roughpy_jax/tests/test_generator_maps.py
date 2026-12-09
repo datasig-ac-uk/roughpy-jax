@@ -1,0 +1,122 @@
+from collections.abc import Sequence
+from itertools import product
+
+import numpy as np
+
+import roughpy_jax as rpj
+from roughpy_jax.generator_maps import UNMAPPED
+
+
+def reference_tensor_embedding(
+    in_tensor: rpj.FreeTensor,
+    gen_map: Sequence[int],
+    out_width: int,
+):
+    """
+    Test oracle: naive word-by-word tensor embedding.
+
+    A tensor embedding maps the degree-one basis elements (generators) to a new
+    basis and applies that mapping to every letter of every tensor word.
+
+    For each basis word, the generator map is applied independently to every
+    letter. If every letter is mapped, the coefficient is copied unchanged to
+    the corresponding output word. If any letter is unmapped, the word is sent
+    to zero. The degree-zero coefficient is preserved.
+
+    Words are stored in flat degree blocks. ``word_offset`` converts a word to
+    its offset within that block; ``degree_begin`` gives the start of the block
+    in the full tensor.
+
+    Deliberately straightforward unbatched version so each step is visible. Used
+    to check the real implementation in ``roughpy_jax.generator_maps``.
+    """
+
+    def word_offset(word, width):
+        """Flatten a word to its offset within one homogeneous degree."""
+        offset = 0
+        for letter in word:
+            # Treat the word as a base-`width` number. For example, at
+            # width 2 the word (1, 0, 1) has offset 1*2^2 + 0*2 + 1 = 5.
+            offset = offset * width + letter
+        return offset
+
+    gen_map = np.asarray(gen_map)
+
+    # A generator either maps to one output generator or is dropped.
+    # Ignore UNMAPPED when checking injectivity: several input generators
+    # may legitimately be dropped.
+    mapped = gen_map[gen_map != UNMAPPED]
+    if np.unique(mapped).size != mapped.size:
+        raise ValueError("Generator map must be injective")
+
+    # Every mapped generator must name a generator in the output basis.
+    if np.any(mapped < 0) or np.any(mapped >= out_width):
+        raise ValueError(
+            f"Generator map entries must be {UNMAPPED} or in [0, {out_width})"
+        )
+
+    in_basis = in_tensor.basis
+
+    # There must be one map entry for each input generator.
+    if gen_map.ndim != 1 or gen_map.size != in_basis.width:
+        raise ValueError("Generator map length must equal the input basis width")
+
+    out_basis = rpj.TensorBasis(out_width, in_basis.depth)
+    out_data = np.zeros(out_basis.size(), dtype=in_tensor.data.dtype)
+
+    # Degree zero is the scalar/unit. A generator map does not affect it.
+    out_data[0] = in_tensor.data[0]
+
+    # Lift the generator map to words, degree by degree. A word is one
+    # basis element: e.g. (1, 0) denotes e_1 e_0. Applying the lift means
+    # applying gen_map independently to every letter in that word.
+    for degree in range(1, in_basis.depth + 1):
+        # degree_begin gets us to the start of the homogeneous degree.
+        # word_offset below then locates a particular word within it.
+        in_begin = in_basis.degree_begin[degree]
+        out_begin = out_basis.degree_begin[degree]
+
+        for word in product(range(in_basis.width), repeat=degree):
+            mapped_word = tuple(gen_map[i] for i in word)
+
+            # A word containing an unmapped generator is dropped entirely.
+            if UNMAPPED in mapped_word:
+                continue
+
+            # Convert the multidimensional word indices to offsets in their
+            # respective flat degree blocks.
+            in_offset = word_offset(word, in_basis.width)
+            out_offset = word_offset(mapped_word, out_basis.width)
+
+            out_data[out_begin + out_offset] = in_tensor.data[in_begin + in_offset]
+
+    return rpj.FreeTensor(out_data, out_basis)
+
+
+def test_reference_tensor_embedding():
+    in_basis = rpj.TensorBasis(2, 3)
+    in_tensor = rpj.FreeTensor(
+        np.arange(in_basis.size()) + 10,
+        in_basis,
+    )
+
+    result = reference_tensor_embedding(
+        in_tensor,
+        gen_map=[2, 0],
+        out_width=3,
+    )
+
+    degree_0 = [10]
+    degree_1 = [12, 0, 11]
+    degree_2 = [16, 0, 15, 0, 0, 0, 14, 0, 13]
+    # fmt: off
+    degree_3 = [
+        24, 0, 23, 0, 0, 0, 22, 0, 21,
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+        20, 0, 19, 0, 0, 0, 18, 0, 17,
+    ]
+    # fmt: on
+
+    expected = np.array(degree_0 + degree_1 + degree_2 + degree_3)
+
+    np.testing.assert_array_equal(result.data, expected)
