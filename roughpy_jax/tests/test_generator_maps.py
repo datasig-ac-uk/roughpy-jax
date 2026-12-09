@@ -244,3 +244,22 @@ def test_embedding_respects_composition(embed_impl, u_map, mid_width, v_map, out
     one_step = embed_impl(x, gen_map=composite, out_width=out_width)
 
     np.testing.assert_array_equal(two_steps.data, one_step.data)
+
+
+@pytest.mark.parametrize(
+    "gen_map, out_width",
+    [
+        pytest.param([0, 0], 2, id="not-injective"),
+        pytest.param([0, 2], 2, id="above-out-width"),
+        pytest.param([0, -2], 2, id="negative-not-unmapped"),
+        pytest.param([0], 2, id="too-short"),
+        pytest.param([0, 1, UNMAPPED], 3, id="too-long"),
+    ],
+)
+def test_invalid_gen_map_raises(embed_impl, gen_map, out_width):
+    # All on a width-2 input. Several UNMAPPED entries are valid, which the
+    # empty-domain test covers.
+    in_tensor = random_tensor(2, 2, seed=0)
+
+    with pytest.raises(ValueError):
+        embed_impl(in_tensor, gen_map=gen_map, out_width=out_width)
