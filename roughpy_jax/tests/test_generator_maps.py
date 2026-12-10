@@ -266,3 +266,90 @@ def test_invalid_gen_map_raises(embed_impl, gen_map, out_width):
 
     with pytest.raises(ValueError):
         embed_impl(in_tensor, gen_map=gen_map, out_width=out_width)
+
+
+def test_validate_gen_map():
+    from roughpy_jax.generator_maps import _validate_gen_map
+
+    # Empty map is valid for empty input width
+    _validate_gen_map([], 0, 0)
+
+    # Total identity maps
+    _validate_gen_map([0], 1, 1)
+    _validate_gen_map([0, 1], 2, 2)
+
+    # Total permutation: mapping need not preserve generator order
+    _validate_gen_map([1, 0], 2, 2)
+
+    # Total injection into a wider output
+    _validate_gen_map([2, 0], 2, 3)
+
+    # Partial injection into a narrower output
+    _validate_gen_map([0, 1, UNMAPPED], 3, 2)
+
+    # Empty mapped domain: UNMAPPED is valid
+    _validate_gen_map([UNMAPPED], 1, 1)
+    _validate_gen_map([UNMAPPED], 1, 2)
+
+    # Repeated UNMAPPED values do not violate injectivity
+    _validate_gen_map([UNMAPPED, UNMAPPED], 2, 1)
+
+    # Invalid input shape
+    with pytest.raises(ValueError):
+        _validate_gen_map([[0, 1]], 1, 2)
+
+    # Negative input width
+    with pytest.raises(ValueError):
+        _validate_gen_map([0, 1], -1, 2)
+
+    # Input too short
+    with pytest.raises(ValueError):
+        _validate_gen_map([0], 2, 2)
+
+    # Input too long
+    with pytest.raises(ValueError):
+        _validate_gen_map([0, 1, UNMAPPED], 2, 3)
+
+    # Negative not UNMAPPED
+    with pytest.raises(ValueError):
+        _validate_gen_map([0, -2], 2, 2)
+
+    # Mapped generator outside output range
+    with pytest.raises(ValueError):
+        _validate_gen_map([0, 2], 2, 2)
+
+    # Non-injective total map
+    with pytest.raises(ValueError):
+        _validate_gen_map([0, 0], 2, 2)
+
+    # Non-injective partial map
+    with pytest.raises(ValueError):
+        _validate_gen_map([0, 1, 0], 3, 2)
+
+    # Non-integer entries, including a mix of int and float
+    with pytest.raises(TypeError):
+        _validate_gen_map([0.0, 1.0], 2, 2)
+    with pytest.raises(TypeError):
+        _validate_gen_map([0, 1.0], 2, 2)
+
+    # Booleans are not integer generators
+    with pytest.raises(TypeError):
+        _validate_gen_map([True, False], 2, 2)
+
+
+@pytest.mark.parametrize(
+    "gen_map, out_width, expected",
+    [
+        # Outputs 0, 2 come from inputs 1, 0 and output 1 has no source
+        ([2, 0], 3, [1, UNMAPPED, 0]),
+        # Partial map: unmapped input generators not in inverse
+        ([1, UNMAPPED, 0], 2, [2, 0]),
+        # Empty image: no output generator have sources
+        ([UNMAPPED, UNMAPPED], 3, [UNMAPPED, UNMAPPED, UNMAPPED]),
+    ],
+)
+def test_invert_gen_map(gen_map, out_width, expected):
+    from roughpy_jax.generator_maps import _invert_gen_map
+
+    inv_gen_map = _invert_gen_map(np.asarray(gen_map), out_width)
+    np.testing.assert_array_equal(inv_gen_map, expected)
