@@ -1,8 +1,12 @@
 from collections.abc import Sequence
 from itertools import product
 
+import jax
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from hypothesis.extra.numpy import arrays
 
 import roughpy_jax as rpj
 from roughpy_jax.generator_maps import UNMAPPED, tensor_embedding
@@ -354,3 +358,46 @@ def test_invert_gen_map(gen_map, out_width, expected):
 
     inv_gen_map = _invert_gen_map(np.asarray(gen_map), out_width)
     np.testing.assert_array_equal(inv_gen_map, expected)
+
+
+@st.composite
+def embedding_cases(draw):
+    """
+    Small valid ``(tensor, gen_map, out_width)`` cases, partial maps included.
+    """
+    in_width = draw(st.integers(1, 4))
+    out_width = draw(st.integers(1, 4))
+    depth = draw(st.integers(0, 3))
+
+    # Shuffle a pool containing each output generator once, plus enough UNMAPPED
+    # entries to leave every input generator unmapped. Taking the first in_width
+    # entries gives an injective map with any number of unmapped generators.
+    pool = list(range(out_width)) + [UNMAPPED] * in_width
+    gen_map = draw(st.permutations(pool))[:in_width]
+
+    # Embedding only reindexes coefficients, so subnormal floating-point behaviour
+    # is outside the property being tested here.
+    basis = rpj.TensorBasis(in_width, depth)
+    elements = st.floats(-100, 100, width=32, allow_subnormal=False)
+    data = draw(arrays(np.float32, basis.size(), elements=elements))
+
+    return rpj.FreeTensor(data, basis), gen_map, out_width
+
+
+@pytest.mark.extra
+@settings(deadline=None)  # Don't time out; reference impl can be slow.
+@given(case=embedding_cases())
+def test_production_matches_reference(case):
+    in_tensor, gen_map, out_width = case
+
+    expected = reference_tensor_embedding(in_tensor, gen_map, out_width)
+
+    # gen_map passed as tuple to be a hashable for static JAX argument
+    jitted_embedding = jax.jit(
+        tensor_embedding,
+        static_argnames=("gen_map", "out_width"),
+    )
+    actual = jitted_embedding(in_tensor, tuple(gen_map), out_width)
+
+    # The embedding only copies coefficients, so results match exactly.
+    np.testing.assert_array_equal(actual.data, expected.data)
