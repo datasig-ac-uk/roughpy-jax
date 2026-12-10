@@ -388,14 +388,12 @@ def test_ft_fmexp_custom_vjp_check_vjp(rpj_batch):
         exponent_data.data = jnp.asarray(exponent_data.data)
         return rpj.ft_fmexp(multiplier_data, exponent_data)
 
-    atol = 5e-2
-    rtol = 5e-2
     jtu.check_vjp(
         _fmexp_data,
         partial(jax.vjp, _fmexp_data),
         (multiplier, exponent),
-        atol=atol,
-        rtol=rtol,
+        atol=2e-4,
+        rtol=2e-4,
     )
 
 
@@ -475,8 +473,8 @@ def test_ft_fmexp_derivative_satisfies_derivative_condition(exp_trials):
         x_multiplier,
         tangent_multiplier,
         eps_factors=(1.0e-2, 3.0e-3, 1.0e-3),
-        abs_tol=exp_trials.cond_dtype(3.0e-2, 1.0e-6),
-        rel_tol=exp_trials.cond_dtype(3.0e-2, 1.0e-6),
+        abs_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
+        rel_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
     )
     assert_is_derivative(
         fn_exponent,
@@ -484,8 +482,8 @@ def test_ft_fmexp_derivative_satisfies_derivative_condition(exp_trials):
         x_exponent,
         tangent_exponent,
         eps_factors=(1.0e-2, 3.0e-3, 1.0e-3),
-        abs_tol=exp_trials.cond_dtype(3.0e-2, 1.0e-6),
-        rel_tol=exp_trials.cond_dtype(3.0e-2, 1.0e-6),
+        abs_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
+        rel_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
     )
 
 
@@ -538,8 +536,8 @@ def test_ft_fmexp_adjoint_derivative_satisfies_derivative_condition(exp_trials):
         lambda lhs, rhs: rpj.tensor_pairing(rpj.to_dual(lhs), rhs),
         rpj.tensor_pairing,
         eps_factors=(1.0e-2, 3.0e-3, 1.0e-3),
-        abs_tol=exp_trials.cond_dtype(5.0e-2, 1.0e-6),
-        rel_tol=exp_trials.cond_dtype(5.0e-2, 1.0e-6),
+        abs_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
+        rel_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
     )
     assert_is_adjoint_derivative(
         fn_exponent,
@@ -550,8 +548,8 @@ def test_ft_fmexp_adjoint_derivative_satisfies_derivative_condition(exp_trials):
         lambda lhs, rhs: rpj.tensor_pairing(rpj.to_dual(lhs), rhs),
         rpj.tensor_pairing,
         eps_factors=(1.0e-2, 3.0e-3, 1.0e-3),
-        abs_tol=exp_trials.cond_dtype(5.0e-2, 1.0e-6),
-        rel_tol=exp_trials.cond_dtype(5.0e-2, 1.0e-6),
+        abs_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
+        rel_tol=exp_trials.cond_dtype(1.0e-4, 1.0e-6),
     )
 
 
