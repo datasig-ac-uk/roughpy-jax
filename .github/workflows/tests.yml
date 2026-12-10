@@ -7,11 +7,19 @@ on:
       - main
     paths-ignore:
       - platforms/cuda/**
+      - '*.md'
+      - LICENSE.txt
+      - THIRD_PARTY_NOTICES.txt
+      - .gitignore
   pull_request:
     branches:
       - main
     paths-ignore:
       - platforms/cuda/**
+      - '*.md'
+      - LICENSE.txt
+      - THIRD_PARTY_NOTICES.txt
+      - .gitignore
 
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
