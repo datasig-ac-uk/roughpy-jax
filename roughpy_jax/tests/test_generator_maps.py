@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 import roughpy_jax as rpj
-from roughpy_jax.generator_maps import UNMAPPED
+from roughpy_jax.generator_maps import UNMAPPED, tensor_embedding
 
 # Fixed seed: tests need repeatable values, not randomness.
 SEED = 12345
@@ -17,7 +17,7 @@ def reference_tensor_embedding(
     out_width: int,
 ):
     """
-    Test oracle: naive word-by-word tensor embedding.
+    Test reference: naive forward implementation word-by-word tensor embedding.
 
     A tensor embedding maps the degree-one basis elements (generators) to a new
     basis and applies that mapping to every letter of every tensor word.
@@ -98,7 +98,8 @@ def reference_tensor_embedding(
 
 
 def labelled_tensor(width, depth):
-    """Tensor whose coefficients are their flat index + 10.
+    """
+    Tensor whose coefficients are their flat index + 10.
 
     Every value is non-zero (a 0 would look like a dropped word) and is
     visibly a value rather than an index. Used where expected arrays are
@@ -118,7 +119,7 @@ def random_tensor(width, depth, seed):
 @pytest.fixture(
     params=[
         reference_tensor_embedding,
-        # tensor_embedding,  # add when the production version exists
+        tensor_embedding,
     ],
     ids=lambda f: f.__name__,
 )
