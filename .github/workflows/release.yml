@@ -13,7 +13,7 @@ concurrency:
 jobs:
   build_sdist:
     name: Build sdist
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
 
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +47,7 @@ jobs:
             arch_name: x86_64
           - os: windows-latest
             arch_name: AMD64
-          - os: macos-14
+          - os: macos-latest
             arch_name: arm64
 
     steps:
