@@ -5,25 +5,21 @@ on:
   push:
     branches:
       - main
-    paths:
-      - .github/workflows/tests.yml
-      - CMakeLists.txt
-      - pyproject.toml
-      - .gitmodules
-      - third_party/eigen
+    paths-ignore:
+      - platforms/cuda/**
+      - '*.md'
+      - LICENSE.txt
       - THIRD_PARTY_NOTICES.txt
-      - roughpy_jax/**
+      - .gitignore
   pull_request:
     branches:
       - main
-    paths:
-      - .github/workflows/tests.yml
-      - CMakeLists.txt
-      - pyproject.toml
-      - .gitmodules
-      - third_party/eigen
+    paths-ignore:
+      - platforms/cuda/**
+      - '*.md'
+      - LICENSE.txt
       - THIRD_PARTY_NOTICES.txt
-      - roughpy_jax/**
+      - .gitignore
 
 concurrency:
   group: tests-${{ github.event.pull_request.number || github.ref }}
@@ -41,7 +37,7 @@ jobs:
             arch_name: x86_64
           - os: windows-latest
             arch_name: AMD64
-          - os: macos-14
+          - os: macos-latest
             arch_name: arm64
 
     steps:
