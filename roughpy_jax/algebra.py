@@ -1563,7 +1563,7 @@ def ft_fmexp_adjoint_derivative(
         scale = 1.0 / d
         # noinspection PyTypeChecker
         r_data[d - 1] = (
-            multiplier + scale * ft_mul(exponent, r_data[d], out_basis=basis)
+            multiplier + scale * ft_mul(r_data[d], exponent, out_basis=basis)
         ).change_depth(basis.depth)
 
     # Now we can update the cotangents in sequence. We have to accumulate the
