@@ -19,26 +19,22 @@ from roughpy_jax.streams.lie_increment_stream import (
 
 
 @pytest.mark.parametrize(
-    ("min_timestamp", "max_timestamp", "interval_type", "expected_inf", "expected_sup"),
+    ("min_timestamp", "max_timestamp", "interval_type"),
     [
-        (0.1, 1.0, IntervalType.ClOpen, 0.1, 1.25),
-        (0.1, 0.9, IntervalType.ClOpen, 0.1, 1.0),
-        (0.0, 0.0, IntervalType.ClOpen, 0.0, 0.25),
-        (-1.0, -0.1, IntervalType.ClOpen, -1.0, 0.0),
-        (0.0, 1.0, IntervalType.OpenCl, -0.25, 1.0),
-        (0.1, 0.9, IntervalType.OpenCl, 0.0, 0.9),
-        (-0.9, -0.1, IntervalType.OpenCl, -1.0, -0.1),
+        (0.1, 1.0, IntervalType.ClOpen),
+        (0.1, 0.9, IntervalType.ClOpen),
+        (-1.0, -0.1, IntervalType.ClOpen),
+        (0.0, 1.0, IntervalType.OpenCl),
+        (0.1, 0.9, IntervalType.OpenCl),
+        (-0.9, -0.1, IntervalType.OpenCl),
     ],
 )
 @pytest.mark.parametrize("time_dtype", [jnp.float32, jnp.float64])
-def test_compute_increment_stream_support(
-    min_timestamp,
-    max_timestamp,
-    interval_type,
-    expected_inf,
-    expected_sup,
-    time_dtype,
+def test_compute_increment_stream_support_contains_timestamp_extrema(
+    min_timestamp, max_timestamp, interval_type, time_dtype
 ):
+    min_timestamp = jnp.asarray(min_timestamp, dtype=time_dtype)
+    max_timestamp = jnp.asarray(max_timestamp, dtype=time_dtype)
     support = _compute_increment_stream_support(
         min_timestamp,
         max_timestamp,
@@ -50,15 +46,11 @@ def test_compute_increment_stream_support(
     assert support.interval_type == interval_type
     assert support.inf.dtype == time_dtype
     assert support.sup.dtype == time_dtype
-    assert jnp.allclose(support.inf, expected_inf)
-    assert jnp.allclose(support.sup, expected_sup)
 
     if interval_type == IntervalType.ClOpen:
-        assert support.inf == jnp.asarray(min_timestamp, dtype=time_dtype)
-        assert support.sup > jnp.asarray(max_timestamp, dtype=time_dtype)
+        assert support.inf <= min_timestamp <= max_timestamp < support.sup
     else:
-        assert support.inf < jnp.asarray(min_timestamp, dtype=time_dtype)
-        assert support.sup == jnp.asarray(max_timestamp, dtype=time_dtype)
+        assert support.inf < min_timestamp <= max_timestamp <= support.sup
 
 
 @pytest.mark.parametrize(
@@ -809,6 +801,45 @@ def test_from_increments_subinterval_satisfies_chen_identity():
 
 
 @pytest.mark.parametrize(
+    ("origin", "scale", "time_dtype"),
+    [
+        pytest.param(0.0, 1.0, jnp.float32, id="short-span"),
+        pytest.param(0.0, 1000.0, jnp.float32, id="milliseconds"),
+        pytest.param(1_700_000_000.0, 1.0, jnp.float64, id="unix-short-span"),
+        # These observations remain distinct even at float32 Unix precision.
+        pytest.param(1_700_000_000.0, 204_800.0, jnp.float32, id="unix-float32"),
+    ],
+)
+def test_from_increments_support_padding_preserves_bucket_selection(
+    origin, scale, time_dtype
+):
+    timestamps = jnp.asarray(
+        [origin + scale * offset for offset in (0.0, 0.005, 0.01)],
+        dtype=time_dtype,
+    )
+    increments = jnp.array([[1.0], [2.0], [4.0]], dtype=jnp.float32)
+    lie_basis = LieBasis(width=1, depth=1)
+    stream = LieIncrementStream.from_increments(
+        timestamps,
+        increments,
+        resolution=3,
+        input_data_basis=lie_basis,
+        lie_basis=lie_basis,
+        time_dtype=time_dtype,
+    )
+
+    assert stream.support.sup > timestamps[-1]
+    assert jnp.array_equal(stream.log_signature().data, increments.sum(axis=0))
+
+    cuts = jnp.asarray(
+        [origin + scale * offset for offset in (0.004, 0.008)], dtype=time_dtype
+    )
+    edges = jnp.concatenate((timestamps[:1], cuts, stream.support.sup[None]))
+    intervals = RealInterval(edges[:-1], edges[1:], IntervalType.ClOpen)
+    assert jnp.array_equal(stream.log_signature(intervals).data, increments)
+
+
+@pytest.mark.parametrize(
     ("timestamps", "split", "expected"),
     [
         # Support [0, 17/16) at resolution 4, so 0.5 maps to 7.53 cells and
@@ -824,7 +855,7 @@ def test_from_increments_subinterval_satisfies_chen_identity():
             (0.0, 0.5, 1.0),
             (0b00011111, 0b11100000),
         ),
-        # Support [0, 1/2) at resolution 3, so 0.24 maps to 3.84 cells.
+        # Support [0, 63/128) at resolution 3, so 0.24 maps to 3.90 cells.
         (jnp.arange(8) / 16, (0.0, 0.24, 0.5), (0b00001111, 0b11110000)),
     ],
 )

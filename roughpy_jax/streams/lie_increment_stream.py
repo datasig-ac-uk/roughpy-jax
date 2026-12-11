@@ -628,15 +628,14 @@ def _compute_increment_stream_support(
     """
     min_timestamp = jnp.asarray(min_timestamp, dtype=time_dtype)
     max_timestamp = jnp.asarray(max_timestamp, dtype=time_dtype)
+    pad = jnp.ldexp(max_timestamp - min_timestamp, -resolution)
 
     if interval_type == IntervalType.ClOpen:
         inf = min_timestamp
-        k = jnp.floor(jnp.ldexp(max_timestamp, resolution))
-        sup = jnp.ldexp(k + 1, -resolution).astype(time_dtype)
+        sup = max_timestamp + pad
     else:  # interval_type == IntervalType.OpenCl
         sup = max_timestamp
-        k = jnp.ceil(jnp.ldexp(min_timestamp, resolution))
-        inf = jnp.ldexp(k - 1, -resolution).astype(time_dtype)
+        inf = min_timestamp - pad
 
     return RealInterval(inf, sup, interval_type)
 
