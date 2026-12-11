@@ -491,17 +491,21 @@ def _make_finest_increment_level(
     return to_log_signature(accumulator, cache_lie_basis).data
 
 
-@partial(jax.jit, static_argnames=("resolution", "cache_lie_basis"))
+@partial(
+    jax.jit,
+    static_argnames=("resolution", "cache_lie_basis", "squeeze_leading_dimension"),
+)
 def _extend_from_finest_level(
     finest: jax.Array,
     *,
     resolution: int,
     cache_lie_basis: LieBasis,
+    squeeze_leading_dimension: bool,
 ) -> jax.Array:
     # The stacking of input arrays in the wrapping function always introduces a new batching
     # dimension, which might be 1 if the input data was a single array. To preserve the batch
     # layout of the input data, we squeeze out the extra dimension if it is 1.
-    if finest.shape[1] == 1:
+    if squeeze_leading_dimension and finest.shape[1] == 1:
         finest = jnp.squeeze(finest, axis=1)
 
     levels = [finest]
@@ -808,6 +812,7 @@ class LieIncrementStream(Stream[Lie, FreeTensor]):
             finest,
             resolution=resolution,
             cache_lie_basis=stream.lie_basis,
+            squeeze_leading_dimension=False,
         )
 
     @classmethod
@@ -923,8 +928,10 @@ class LieIncrementStream(Stream[Lie, FreeTensor]):
 
         if isinstance(timestamps, list):
             time_arrays = [jax.lax.stop_gradient(jnp.asarray(ts)) for ts in timestamps]
+            squeeze_leading = False
         else:
             time_arrays = [jax.lax.stop_gradient(jnp.asarray(timestamps))]
+            squeeze_leading = True
 
         if isinstance(data, list):
             data_arrays = [jnp.asarray(ds) for ds in data]
@@ -1033,7 +1040,10 @@ class LieIncrementStream(Stream[Lie, FreeTensor]):
         )
 
         cache = _extend_from_finest_level(
-            base, resolution=resolution, cache_lie_basis=lie_basis
+            base,
+            resolution=resolution,
+            cache_lie_basis=lie_basis,
+            squeeze_leading_dimension=squeeze_leading,
         )
 
         return cls(
