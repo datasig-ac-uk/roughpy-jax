@@ -982,6 +982,25 @@ def test_from_increments_supports_multiple_batched_input_streams():
         assert jnp.allclose(actual[i], single.log_signature(single.support).data)
 
 
+def test_from_increments_preserves_source_axis_for_singleton_lists():
+    timestamps = jnp.array([0.0, 0.5, 1.0], dtype=jnp.float32)
+    data = jnp.array([[1.0], [2.0], [3.0]], dtype=jnp.float32)
+    basis = LieBasis(width=1, depth=1)
+
+    stream = LieIncrementStream.from_increments(
+        timestamps=[timestamps],
+        data=[data],
+        resolution=2,
+        input_data_basis=None,
+        lie_basis=basis,
+    )
+
+    assert stream.batch_dims == (1,)
+    result = stream.log_signature(stream.support).data
+    assert result.shape == (1, basis.size())
+    assert jnp.allclose(result[0], data.sum(axis=0))
+
+
 def test_from_increments_preserves_batch_dims_of_single_data_array():
     timestamps = jnp.array([0.0, 0.5, 1.0], dtype=jnp.float32)
     data = jnp.arange(18, dtype=jnp.float32).reshape(3, 2, 3, 1)
