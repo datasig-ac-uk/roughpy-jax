@@ -401,3 +401,69 @@ def test_production_matches_reference(case):
 
     # The embedding only copies coefficients, so results match exactly.
     np.testing.assert_array_equal(actual.data, expected.data)
+
+
+# ---------------------------------------------------------------------------
+# Production-only: batching and JAX transformations
+# ---------------------------------------------------------------------------
+
+
+def test_batched_matches_each_element(rpj_batch):
+    # Check production embedding matches reference when working with batched tensors.
+    gen_map, out_width = [1, UNMAPPED, 0], 2
+    basis = rpj.TensorBasis(3, 2)
+    batched = rpj.FreeTensor(
+        rpj_batch.rng_uniform(-1.0, 1.0, basis.size(), np.float32), basis
+    )
+
+    result = tensor_embedding(batched, gen_map, out_width)
+    assert result.data.shape == (*rpj_batch.shape, rpj.TensorBasis(out_width, 2).size())
+
+    for idx in np.ndindex(rpj_batch.shape):
+        single = rpj.FreeTensor(batched.data[idx], basis)
+        expected = reference_tensor_embedding(single, gen_map, out_width)
+        np.testing.assert_array_equal(result.data[idx], expected.data)
+
+
+def test_jit_matches_eager():
+    gen_map, out_width = (2, UNMAPPED, 0), 3
+    x = random_tensor(3, 3, seed=SEED)
+
+    jitted_embedding = jax.jit(
+        tensor_embedding,
+        static_argnames=("gen_map", "out_width"),
+    )
+
+    eager = tensor_embedding(x, gen_map, out_width)
+    jitted = jitted_embedding(x, gen_map, out_width)
+    np.testing.assert_array_equal(jitted.data, eager.data)
+
+
+def test_vjp_is_transpose():
+    # The embedding is linear, x -> M x, so its VJP is c -> M^T c. Build M column
+    # by column from the reference (column k is the image of unit vector e_k).
+    # Words dropped by an unmapped generator have a zero column, so get 0.
+    gen_map, out_width = [1, UNMAPPED, 0], 2
+    x = random_tensor(3, 2, seed=SEED)
+    cotangent = random_tensor(out_width, 2, seed=SEED + 1).data
+
+    def embed_data(data):
+        return tensor_embedding(rpj.FreeTensor(data, x.basis), gen_map, out_width).data
+
+    _, vjp = jax.vjp(embed_data, x.data)
+    (actual,) = vjp(cotangent)
+
+    # Construct the reference embedding matrix M. Applying a linear map to input
+    # basis vector e_k gives column k of its matrix, so embed each unit vector and
+    # stack the resulting output vectors as columns.
+    unit_vectors = np.eye(x.basis.size(), dtype=np.float32)
+    matrix = np.stack(
+        [
+            reference_tensor_embedding(
+                rpj.FreeTensor(e, x.basis), gen_map, out_width
+            ).data
+            for e in unit_vectors
+        ],
+        axis=1,
+    )
+    np.testing.assert_array_equal(actual, matrix.T @ cotangent)
