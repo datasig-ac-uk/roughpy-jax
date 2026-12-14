@@ -26,28 +26,35 @@ struct DenseFTMulFunctor {
                            ffi::AnyBuffer rhs,
                            DenseFTMulStaticArgs static_args,
                            cudaStream_t stream) noexcept {
+        using Index = typename DefaultArch::Index;
         const auto tensor_size = static_args.basis.size();
         const auto n_tensors = get_batch_size(1, out);
 
         RPY_XLA_SUCCESS_OR_RETURN(zero_result_buffer(out, stream));
 
-        return select_strategy<Accum>(tensor_size, [&](auto strategy) {
-            using LaunchCfg = typename decltype(strategy)::LaunchConfig;
-            return rpp::ops::ft_mul(strategy,
-                                    LaunchCfg{stream},
-                                    make_tensor_batch<Scalar, DefaultArch>(
-                                        out, 0, static_args.basis.depth),
-                                    make_tensor_batch<Scalar, DefaultArch>(
-                                        lhs,
-                                        static_args.lhs_min_degree,
-                                        static_args.lhs_max_degree),
-                                    make_tensor_batch<Scalar, DefaultArch>(
-                                        rhs,
-                                        static_args.rhs_min_degree,
-                                        static_args.rhs_max_degree),
-                                    static_args.basis,
-                                    n_tensors);
-        });
+        return select_strategy<Accum>(
+            tensor_size,
+            n_tensors,
+            [&](auto strategy, int64_t offset, Index chunk_size) {
+                using LaunchCfg = typename decltype(strategy)::LaunchConfig;
+                return rpp::ops::ft_mul(
+                    strategy,
+                    LaunchCfg{stream},
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        out, 0, static_args.basis.depth, offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        lhs,
+                        static_args.lhs_min_degree,
+                        static_args.lhs_max_degree,
+                        offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        rhs,
+                        static_args.rhs_min_degree,
+                        static_args.rhs_max_degree,
+                        offset),
+                    static_args.basis,
+                    chunk_size);
+            });
     }
 };
 

@@ -25,28 +25,35 @@ struct DenseFTFMExpFunctor {
                            ffi::AnyBuffer exponent,
                            DenseFTFMExpStaticArgs static_args,
                            cudaStream_t stream) noexcept {
+        using Index = typename DefaultArch::Index;
         const auto tensor_size = static_args.basis.size();
         const auto n_tensors = get_batch_size(1, out);
 
         RPY_XLA_SUCCESS_OR_RETURN(zero_result_buffer(out, stream));
 
-        return select_strategy<Accum>(tensor_size, [&](auto strategy) {
-            using LaunchCfg = typename decltype(strategy)::LaunchConfig;
-            return rpp::ops::ft_fmexp(strategy,
-                                      LaunchCfg{stream},
-                                      make_tensor_batch<Scalar, DefaultArch>(
-                                          out, 0, static_args.basis.depth),
-                                      make_tensor_batch<Scalar, DefaultArch>(
-                                          multiplier,
-                                          static_args.mul_min_degree,
-                                          static_args.mul_max_degree),
-                                      make_tensor_batch<Scalar, DefaultArch>(
-                                          exponent,
-                                          static_args.exp_min_degree,
-                                          static_args.exp_max_degree),
-                                      static_args.basis,
-                                      n_tensors);
-        });
+        return select_strategy<Accum>(
+            tensor_size,
+            n_tensors,
+            [&](auto strategy, int64_t offset, Index chunk_size) {
+                using LaunchCfg = typename decltype(strategy)::LaunchConfig;
+                return rpp::ops::ft_fmexp(
+                    strategy,
+                    LaunchCfg{stream},
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        out, 0, static_args.basis.depth, offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        multiplier,
+                        static_args.mul_min_degree,
+                        static_args.mul_max_degree,
+                        offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        exponent,
+                        static_args.exp_min_degree,
+                        static_args.exp_max_degree,
+                        offset),
+                    static_args.basis,
+                    chunk_size);
+            });
     }
 };
 

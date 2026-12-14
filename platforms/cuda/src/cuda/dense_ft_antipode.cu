@@ -30,34 +30,38 @@ struct DenseFTAntipodeFunctor {
                            ffi::AnyBuffer arg,
                            DenseFTAntipodeStaticArgs static_args,
                            cudaStream_t stream) noexcept {
+        using Index = typename DefaultArch::Index;
         const auto tensor_size = static_args.basis.size();
         const auto n_tensors = get_batch_size(1, out);
 
         RPY_XLA_SUCCESS_OR_RETURN(zero_result_buffer(out, stream));
 
-        return select_strategy<Accum>(tensor_size, [&](auto strategy) {
-            using LaunchCfg = typename decltype(strategy)::LaunchConfig;
-            if (static_args.no_sign) {
-                return rpp::ops::tensor_reflect(
+        return select_strategy<Accum>(
+            tensor_size,
+            n_tensors,
+            [&](auto strategy, int64_t offset, Index chunk_size) {
+                using LaunchCfg = typename decltype(strategy)::LaunchConfig;
+                if (static_args.no_sign) {
+                    return rpp::ops::tensor_reflect(
+                        strategy,
+                        LaunchCfg{stream},
+                        make_tensor_batch<Scalar, DefaultArch>(
+                            out, 0, static_args.basis.depth, offset),
+                        make_tensor_batch<Scalar, DefaultArch>(
+                            arg, 0, static_args.arg_max_degree, offset),
+                        static_args.basis,
+                        chunk_size);
+                }
+                return rpp::ops::tensor_antipode(
                     strategy,
                     LaunchCfg{stream},
                     make_tensor_batch<Scalar, DefaultArch>(
-                        out, 0, static_args.basis.depth),
+                        out, 0, static_args.basis.depth, offset),
                     make_tensor_batch<Scalar, DefaultArch>(
-                        arg, 0, static_args.arg_max_degree),
+                        arg, 0, static_args.arg_max_degree, offset),
                     static_args.basis,
-                    n_tensors);
-            }
-            return rpp::ops::tensor_antipode(
-                strategy,
-                LaunchCfg{stream},
-                make_tensor_batch<Scalar, DefaultArch>(
-                    out, 0, static_args.basis.depth),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    arg, 0, static_args.arg_max_degree),
-                static_args.basis,
-                n_tensors);
-        });
+                    chunk_size);
+            });
     }
 };
 
