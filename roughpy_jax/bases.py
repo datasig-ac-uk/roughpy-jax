@@ -11,6 +11,10 @@ from roughpy import compute as rpc
 
 DegreeBeginArray = npt.NDArray[np.intp]
 
+_BASIS_MAX_SIZE: int = (1 << 29) - 1
+_BASIS_MAX_WIDTH: int = 255
+_BASIS_MAX_DEPTH: int = 30
+
 
 @typing.runtime_checkable
 class Basis(typing.Protocol):
@@ -63,15 +67,53 @@ def _basis_tree_unflatten(aux_data, _children):
     return aux_data
 
 
+def _tensor_alg_dim(width: int, depth: int) -> int:
+    return (width ** (depth + 1) - 1) // (width - 1)
+
+
+def _check_basis_configuration(width: int, depth: int):
+    width = int(width)
+    depth = int(depth)
+    if width < 1 or width > _BASIS_MAX_WIDTH:
+        raise ValueError(
+            f"width {width} lies outside the supported range [0, {_BASIS_MAX_WIDTH})"
+        )
+
+    if depth < 0:
+        raise ValueError("depth must be positive")
+
+    if depth > _BASIS_MAX_DEPTH:
+        raise ValueError(
+            f"depth {depth} is not supported, the maximum supported depth is {_BASIS_MAX_DEPTH}"
+        )
+
+    if width > 1 and _tensor_alg_dim(width, depth) >= _BASIS_MAX_SIZE:
+        raise ValueError(
+            f"width {width} and depth {depth} exceeds the maximum dimension"
+            f" for the tensor algebra."
+        )
+
+
 class TensorBasis(rpc.TensorBasis):
     """Represent the word basis of the tensor and shuffle algebras.
 
     Basis elements are indexed by words in the alphabet of ``width`` letters,
     truncated at words of length ``depth``.
 
-    :param width: Number of letters in the generating alphabet.
-    :param depth: Maximum word length represented by the basis.
+    The total number of coordinates from degree zero through ``depth`` must
+    be strictly less than ``2**29 - 1``. This count includes the empty word,
+    so the maximum supported depth can be lower than 30 depending on the width.
+
+    :param width: Number of letters in the generating alphabet, from 1 to 255 inclusive.
+    :param depth: Maximum word length, from 0 to 30 inclusive, subject to the
+        dimension limit.
+    :raises ValueError: If the width, depth, or tensor dimension is outside the
+        supported range.
     """
+
+    def __init__(self, width: int, depth: int, *args, **kwargs):
+        _check_basis_configuration(width, depth)
+        super().__init__(width, depth, *args, **kwargs)
 
 
 jax.tree_util.register_pytree_node(
@@ -103,9 +145,21 @@ class LieBasis(rpc.LieBasis):
     sequentially and between elements of degree k - 1 and degree k + 1 (if such
     elements exist).
 
-    :param width: Number of letters generating the free Lie algebra.
-    :param depth: Maximum bracket degree represented by the basis.
+    The corresponding tensor basis at the same width and depth must have
+    strictly fewer than ``2**29 - 1`` coordinates, counting all degrees from
+    zero through ``depth``. This can lower the maximum supported depth below 30.
+
+    :param width: Number of letters generating the free Lie algebra, from 1 to
+        255 inclusive.
+    :param depth: Maximum bracket degree, from 0 to 30 inclusive, subject to the
+        tensor dimension limit.
+    :raises ValueError: If the width, depth, or corresponding tensor dimension
+        is outside the supported range.
     """
+
+    def __init__(self, width: int, depth: int, *args, **kwargs):
+        _check_basis_configuration(width, depth)
+        super().__init__(width, depth, *args, **kwargs)
 
 
 jax.tree_util.register_pytree_node(LieBasis, _basis_tree_flatten, _basis_tree_unflatten)
