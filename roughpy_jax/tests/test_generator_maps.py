@@ -10,6 +10,7 @@ from hypothesis.extra.numpy import arrays
 
 import roughpy_jax as rpj
 from roughpy_jax.generator_maps import UNMAPPED, tensor_embedding
+from roughpy_jax.intervals import IntervalType, Partition, RealInterval
 
 # Fixed seed: tests need repeatable values, not randomness.
 SEED = 12345
@@ -260,6 +261,64 @@ def test_embedding_preserves_lie_brackets(embed_impl, gen_map, out_width):
     rhs = bracket(u(x), u(y))
 
     np.testing.assert_allclose(lhs.data, rhs.data, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize(
+    "gen_map, out_width",
+    [
+        ([2, 0], 3),  # full map into a wider space
+        ([1, UNMAPPED, 0], 2),  # partial map, one coordinate dropped
+    ],
+)
+def test_embedding_commutes_with_signature(embed_impl, gen_map, out_width):
+    # S(i X) == i_*(S(X)): mapping a path's coordinates and then taking its
+    # signature equals taking the signature and then embedding it. Coordinate
+    # j of X becomes coordinate gen_map[j]; unmapped coordinates are dropped.
+    in_width, depth = len(gen_map), 3
+    n_pieces = 4
+    increments = (
+        np.random.default_rng(SEED)
+        .standard_normal((n_pieces, in_width))
+        .astype(np.float32)
+    )
+
+    # Directly embed the path itself by mapping its coordinates - corresponding
+    # to the degree-one generators - rather than using tensor_embedding which
+    # operates on the resulting signature. This keeps the two sides of
+    # S(i X) == i_*(S(X)) distinct: the LHS embeds the path before taking its
+    # signature; the RHS embeds the signature itself.
+    mapped_increments = np.zeros((len(increments), out_width), dtype=np.float32)
+    for j, target in enumerate(gen_map):
+        if target != UNMAPPED:
+            mapped_increments[:, target] = increments[:, j]
+
+    def path_signature(incs):
+        # Each straight segment is one abelian piece of a stream over [k, k+1).
+        width = incs.shape[1]
+        lie_basis = rpj.LieBasis(width, depth)
+        data = np.zeros((n_pieces, lie_basis.size()), dtype=np.float32)
+
+        # Each piece is a straight-line path increment, so it has no higher-degree
+        # Lie information: e.g. [a, b, 0, 0, 0], rather than [a, b, c, d, e].
+        # Put the increment into its degree-one Lie coordinates, leaving the rest zero.
+        data[:, :width] = incs
+
+        # Give each increment its own unit interval [k, k+1), then construct the
+        # piecewise-abelian stream and take its signature over the full partition.
+        partition = Partition(
+            [float(k) for k in range(n_pieces + 1)], IntervalType.ClOpen
+        )
+        stream = rpj.piecewise_abelian_stream_from_data(
+            rpj.Lie(data, lie_basis), partition
+        )
+        return rpj.signature(
+            stream, RealInterval(0.0, float(n_pieces), IntervalType.ClOpen)
+        )
+
+    lhs = path_signature(mapped_increments)
+    rhs = embed_impl(path_signature(increments), gen_map=gen_map, out_width=out_width)
+
+    np.testing.assert_allclose(lhs.data, rhs.data, rtol=1e-5, atol=1e-5)
 
 
 @pytest.mark.parametrize(
