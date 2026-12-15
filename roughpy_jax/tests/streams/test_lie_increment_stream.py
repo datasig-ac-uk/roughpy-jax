@@ -48,9 +48,9 @@ def test_compute_increment_stream_support_contains_timestamp_extrema(
     assert support.sup.dtype == time_dtype
 
     if interval_type == IntervalType.ClOpen:
-        assert support.inf <= min_timestamp <= max_timestamp < support.sup
+        assert support.inf == min_timestamp <= max_timestamp < support.sup
     else:
-        assert support.inf < min_timestamp <= max_timestamp <= support.sup
+        assert support.inf < min_timestamp <= max_timestamp == support.sup
 
 
 @pytest.mark.parametrize(
