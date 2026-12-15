@@ -16,13 +16,17 @@ namespace rpy::jax::cuda {
 using DefaultArch = rpp::gpu::arch::DefaultArchitecture;
 
 namespace detail {
+
+
+inline constexpr int32_t cuda_grid_max = std::numeric_limits<int32_t>::max();
+
+
 template <typename Strategy, typename F>
 xla::ffi::Error
 launch(Strategy&& strategy, int64_t n_objects, F&& func) noexcept {
     using Index = typename Strategy::Index;
     constexpr int64_t max_batch_size =
-        std::min<int64_t>(std::numeric_limits<int32_t>::max(),
-                          std::numeric_limits<Index>::max()) -
+        std::min<int64_t>(cuda_grid_max, std::numeric_limits<Index>::max()) -
         strategy.objects_per_block();
 
     for (int64_t batch_start = 0; batch_start < n_objects;
