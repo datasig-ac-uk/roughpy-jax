@@ -29,8 +29,7 @@ launch(Strategy&& strategy, int64_t n_objects, F&& func) noexcept {
         std::min<int64_t>(cuda_grid_max, std::numeric_limits<Index>::max()) -
         strategy.objects_per_block();
 
-    for (int64_t batch_start = 0; batch_start < n_objects;
-         batch_start += max_batch_size) {
+    for (int64_t batch_start = 0; batch_start < n_objects;) {
         const auto batch_size =
             std::min(n_objects - batch_start, max_batch_size);
 
@@ -38,6 +37,7 @@ launch(Strategy&& strategy, int64_t n_objects, F&& func) noexcept {
         if (!err) {
             return map_err(std::move(err));
         }
+        batch_start += batch_size;
     }
 
     return xla::ffi::Error::Success();
