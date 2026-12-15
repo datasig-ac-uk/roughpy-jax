@@ -81,6 +81,7 @@ ffi::Error cuda_dense_st_adj_mul(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, op, arg));
+    RPY_XLA_SUCCESS_OR_RETURN(check_batch_strides<DefaultArch>(out, op, arg));
 
     return select_type_and_go<DenseSTAdjMulFunctor>(
         out->element_type(), out, op, arg, static_args, stream);

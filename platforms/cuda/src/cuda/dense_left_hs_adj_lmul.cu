@@ -91,6 +91,8 @@ cuda_dense_left_hs_adj_lmul_impl(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, integrator, integrand));
+    RPY_XLA_SUCCESS_OR_RETURN(
+        check_batch_strides<DefaultArch>(out, integrator, integrand));
 
     return select_type_and_go<DenseLeftHSAdjLMulFunctor>(
         out->element_type(), out, integrator, integrand, static_args, stream);

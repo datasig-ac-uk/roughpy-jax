@@ -90,6 +90,7 @@ ffi::Error cuda_dense_st_mul_impl(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, lhs, rhs));
+    RPY_XLA_SUCCESS_OR_RETURN(check_batch_strides<DefaultArch>(out, lhs, rhs));
 
     return select_type_and_go<DenseSTMulFunctor>(
         out->element_type(), out, lhs, rhs, static_args, stream);

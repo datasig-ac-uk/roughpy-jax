@@ -90,6 +90,8 @@ ffi::Error cuda_dense_ft_fmexp_impl(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, multiplier, exponent));
+    RPY_XLA_SUCCESS_OR_RETURN(
+        check_batch_strides<DefaultArch>(out, multiplier, exponent));
 
     return select_type_and_go<DenseFTFMExpFunctor>(
         out->element_type(), out, multiplier, exponent, static_args, stream);

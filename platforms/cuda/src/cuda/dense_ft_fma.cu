@@ -97,6 +97,7 @@ ffi::Error cuda_dense_ft_fma_impl(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, a, b, c));
+    RPY_XLA_SUCCESS_OR_RETURN(check_batch_strides<DefaultArch>(out, a, b, c));
 
     return select_type_and_go<DenseFTFmaFunctor>(
         out->element_type(), out, a, b, c, static_args, stream);
