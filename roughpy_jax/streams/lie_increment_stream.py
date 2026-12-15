@@ -503,8 +503,9 @@ def _extend_from_finest_level(
     squeeze_leading_dimension: bool,
 ) -> jax.Array:
     # The stacking of input arrays in the wrapping function always introduces a new batching
-    # dimension, which might be 1 if the input data was a single array. To preserve the batch
-    # layout of the input data, we squeeze out the extra dimension if it is 1.
+    # dimension, which might be 1 if the input data was a single array. Perserving the batching
+    # dimensions of the original data might involve a squeeze of the first batch dimension, if
+    # a single input array was given, the flag tells us if it is necessary.
     if squeeze_leading_dimension and finest.shape[1] == 1:
         finest = jnp.squeeze(finest, axis=1)
 
