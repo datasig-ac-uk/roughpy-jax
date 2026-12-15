@@ -38,6 +38,51 @@ def make_mock_basis(width: int, depth: int) -> MockBasis:
     )
 
 
+@pytest.mark.parametrize("basis_type", [rpj_bases.TensorBasis, rpj_bases.LieBasis])
+@pytest.mark.parametrize(
+    ("width", "depth"),
+    [
+        pytest.param(-1, 1, id="negative-width"),
+        pytest.param(0, 1, id="zero-width"),
+        pytest.param(256, 1, id="width-above-limit"),
+        pytest.param(2, -1, id="negative-depth"),
+        pytest.param(1, 31, id="depth-above-limit"),
+        pytest.param(2, 28, id="tensor-dimension-at-limit"),
+        pytest.param(255, 4, id="tensor-dimension-above-limit"),
+        pytest.param(np.int64(8), 21, id="numpy-width"),
+        pytest.param(8, np.int64(21), id="numpy-depth"),
+    ],
+)
+def test_basis_constructor_rejects_out_of_spec_dimensions(
+    basis_type, width, depth, monkeypatch
+):
+    def fail_native_init(*args, **kwargs):
+        pytest.fail("Invalid dimensions reached the native basis constructor")
+
+    # Several invalid configurations would generate very large Hall sets.
+    monkeypatch.setattr(basis_type.__base__, "__init__", fail_native_init)
+
+    with pytest.raises(ValueError):
+        basis_type(width=width, depth=depth)
+
+
+@pytest.mark.parametrize("basis_type", [rpj_bases.TensorBasis, rpj_bases.LieBasis])
+@pytest.mark.parametrize(("width", "depth"), [(1, 0), (255, 1), (1, 30)])
+def test_basis_constructor_accepts_inclusive_width_and_depth_limits(
+    basis_type, width, depth
+):
+    basis = basis_type(width=width, depth=depth)
+
+    assert basis.width == width
+    assert basis.depth == depth
+
+
+def test_tensor_basis_accepts_last_binary_depth_below_dimension_limit():
+    basis = rpj_bases.TensorBasis(width=2, depth=27)
+
+    assert basis.size() == 2**28 - 1
+
+
 def test_check_basis_compat_accepts_same_width():
     tensor_basis = rpj_bases.TensorBasis(2, 3)
     lie_basis = rpj_bases.LieBasis(2, 5)
