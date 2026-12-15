@@ -615,9 +615,9 @@ def _compute_increment_stream_support(
 ) -> RealInterval:
     """Compute a resolution-aligned support containing all timestamps.
 
-    The endpoint excluded by ``interval_type`` is moved to the outer boundary
-    of the dyadic interval containing the corresponding extreme timestamp. The
-    included endpoint remains equal to the other extreme timestamp.
+    Padding is added to extrema that would be excluded by the ``interval_type``
+    to ensure that all observed timestamps lies inside the support. The
+    included end is set to the corresponding extrema.
 
     :param min_timestamp: Smallest timestamp in the input data.
     :param max_timestamp: Largest timestamp in the input data.
