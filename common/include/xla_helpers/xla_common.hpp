@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <string>
 #include <type_traits>
@@ -169,6 +170,18 @@ ffi::Error check_batch_dims(size_t ncore_dims,
     }
     return check_batch_dims(
         dims.first(dims.size() - ncore_dims), ncore_dims, tail...);
+}
+
+// Call after validating that each buffer has a trailing core dimension.
+template <typename Arch, typename... Buffers>
+ffi::Error check_batch_strides(const Buffers&... buffers) noexcept {
+    constexpr auto max_stride =
+        std::numeric_limits<typename Arch::Index>::max();
+    if (!((detail::shape(buffers).back() <= max_stride) && ...)) {
+        return ffi::Error::InvalidArgument(
+            "batch stride exceeds the architecture index range");
+    }
+    return ffi::Error::Success();
 }
 
 // Requires a buffer whose rank and batch shape have already been validated.

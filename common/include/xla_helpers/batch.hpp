@@ -60,9 +60,13 @@ ffi::Error check_batch_size(Size batch_size) noexcept {
 template <typename T, typename Arch>
 auto make_tensor_batch(xla::ffi::AnyBuffer buffer,
                        typename Arch::Degree min_degree = 0,
-                       typename Arch::Degree max_degree = -1) noexcept {
+                       typename Arch::Degree max_degree = -1,
+                       int64_t batch_offset = 0) noexcept {
+    const auto stride = buffer.dimensions().back();
+    const auto offset = static_cast<ptrdiff_t>(stride * batch_offset);
     return TensorBatch<const T, Arch>{
-        Ptr<const T, Arch>(static_cast<const T*>(buffer.untyped_data())),
+        Ptr<const T, Arch>(static_cast<const T*>(buffer.untyped_data()) +
+                           offset),
         rpp::layouts::StrideLayout<typename Arch::Index>{
             static_cast<typename Arch::Index>(buffer.dimensions().back())},
         {rpp::basis::TensorBasisTag{}, min_degree, max_degree}};
@@ -71,9 +75,12 @@ auto make_tensor_batch(xla::ffi::AnyBuffer buffer,
 template <typename T, typename Arch>
 auto make_tensor_batch(xla::ffi::Result<xla::ffi::AnyBuffer> buffer,
                        typename Arch::Degree min_degree = 0,
-                       typename Arch::Degree max_degree = -1) noexcept {
+                       typename Arch::Degree max_degree = -1,
+                       int64_t batch_offset = 0) noexcept {
+    const auto stride = buffer->dimensions().back();
+    const auto offset = static_cast<ptrdiff_t>(stride * batch_offset);
     return TensorBatch<T, Arch>{
-        Ptr<T, Arch>(static_cast<T*>(buffer->untyped_data())),
+        Ptr<T, Arch>(static_cast<T*>(buffer->untyped_data()) + offset),
         rpp::layouts::StrideLayout<typename Arch::Index>{
             static_cast<typename Arch::Index>(buffer->dimensions().back())},
         {rpp::basis::TensorBasisTag{}, min_degree, max_degree}};
@@ -83,9 +90,13 @@ auto make_tensor_batch(xla::ffi::Result<xla::ffi::AnyBuffer> buffer,
 template <typename T, typename Arch>
 auto make_lie_batch(xla::ffi::AnyBuffer buffer,
                     typename Arch::Degree min_degree = 0,
-                    typename Arch::Degree max_degree = -1) noexcept {
+                    typename Arch::Degree max_degree = -1,
+                    int64_t batch_offset = 0) noexcept {
+    const auto stride = buffer.dimensions().back();
+    const auto offset = static_cast<ptrdiff_t>(stride * batch_offset);
     return LieBatch<const T, Arch>{
-        Ptr<const T, Arch>(static_cast<const T*>(buffer.untyped_data())),
+        Ptr<const T, Arch>(static_cast<const T*>(buffer.untyped_data()) +
+                           offset),
         rpp::layouts::StrideLayout<typename Arch::Index>{
             static_cast<typename Arch::Index>(buffer.dimensions().back())},
         {rpp::basis::LieBasisTag{}, min_degree, max_degree}};
@@ -94,26 +105,32 @@ auto make_lie_batch(xla::ffi::AnyBuffer buffer,
 template <typename T, typename Arch>
 auto make_lie_batch(xla::ffi::Result<xla::ffi::AnyBuffer> buffer,
                     typename Arch::Degree min_degree = 0,
-                    typename Arch::Degree max_degree = -1) noexcept {
+                    typename Arch::Degree max_degree = -1,
+                    int64_t batch_offset = 0) noexcept {
+    const auto stride = buffer->dimensions().back();
+    const auto offset = static_cast<ptrdiff_t>(stride * batch_offset);
     return LieBatch<T, Arch>{
-        Ptr<T, Arch>(static_cast<T*>(buffer->untyped_data())),
+        Ptr<T, Arch>(static_cast<T*>(buffer->untyped_data()) + offset),
         rpp::layouts::StrideLayout<typename Arch::Index>{
             static_cast<typename Arch::Index>(buffer->dimensions().back())},
         {rpp::basis::LieBasisTag{}, min_degree, max_degree}};
 }
 
 template <typename T, typename Arch>
-auto make_scalar_batch(xla::ffi::AnyBuffer buffer) noexcept {
+auto make_scalar_batch(xla::ffi::AnyBuffer buffer,
+                       int64_t batch_offset = 0) noexcept {
     return ScalarBatch<const T, Arch>{
-        Ptr<const T, Arch>(static_cast<T const*>(buffer.untyped_data())),
+        Ptr<const T, Arch>(static_cast<T const*>(buffer.untyped_data()) +
+                           batch_offset),
         rpp::layouts::NoStrideLayout{},
         {}};
 }
 
 template <typename T, typename Arch>
-auto make_scalar_batch(ffi::Result<ffi::AnyBuffer> buffer) noexcept {
+auto make_scalar_batch(ffi::Result<ffi::AnyBuffer> buffer,
+                       int64_t batch_offset) noexcept {
     return ScalarBatch<T, Arch>{
-        Ptr<T, Arch>(static_cast<T*>(buffer->untyped_data())),
+        Ptr<T, Arch>(static_cast<T*>(buffer->untyped_data()) + batch_offset),
         rpp::layouts::NoStrideLayout{},
         {}};
 }

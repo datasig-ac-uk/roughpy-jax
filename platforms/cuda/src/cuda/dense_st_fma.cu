@@ -26,27 +26,37 @@ struct DenseSTFmaFunctor {
                            ffi::AnyBuffer c,
                            DenseSTFmaStaticArgs static_args,
                            cudaStream_t stream) noexcept {
+        using Index = typename DefaultArch::Index;
         const auto tensor_size = static_args.basis.size();
         const auto n_tensors = get_batch_size(1, out);
 
         RPY_XLA_SUCCESS_OR_RETURN(zero_result_buffer(out, stream));
 
-        return select_strategy<Accum>(tensor_size, [&](auto strategy) {
-            using LaunchCfg = typename decltype(strategy)::LaunchConfig;
-            return rpp::ops::st_fma(
-                strategy,
-                LaunchCfg{stream},
-                make_tensor_batch<Scalar, DefaultArch>(
-                    out, 0, static_args.basis.depth),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    a, 0, static_args.a_max_degree),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    b, static_args.b_min_degree, static_args.b_max_degree),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    c, static_args.c_min_degree, static_args.c_max_degree),
-                static_args.basis,
-                n_tensors);
-        });
+        return select_strategy<Accum>(
+            tensor_size,
+            n_tensors,
+            [&](auto strategy, int64_t offset, Index chunk_size) {
+                using LaunchCfg = typename decltype(strategy)::LaunchConfig;
+                return rpp::ops::st_fma(
+                    strategy,
+                    LaunchCfg{stream},
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        out, 0, static_args.basis.depth, offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        a, 0, static_args.a_max_degree, offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        b,
+                        static_args.b_min_degree,
+                        static_args.b_max_degree,
+                        offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        c,
+                        static_args.c_min_degree,
+                        static_args.c_max_degree,
+                        offset),
+                    static_args.basis,
+                    chunk_size);
+            });
     }
 };
 
@@ -88,9 +98,7 @@ ffi::Error cuda_dense_st_fma_impl(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, a, b, c));
-
-    RPY_XLA_SUCCESS_OR_RETURN(
-        check_batch_size<DefaultArch>(get_batch_size(1, out)));
+    RPY_XLA_SUCCESS_OR_RETURN(check_batch_strides<DefaultArch>(out, a, b, c));
 
     return select_type_and_go<DenseSTFmaFunctor>(
         out->element_type(), out, a, b, c, static_args, stream);

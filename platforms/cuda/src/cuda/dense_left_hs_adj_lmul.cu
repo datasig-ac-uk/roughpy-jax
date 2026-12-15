@@ -25,29 +25,35 @@ struct DenseLeftHSAdjLMulFunctor {
                            ffi::AnyBuffer integrand,
                            DenseLeftHSAdjLMulStaticArgs static_args,
                            cudaStream_t stream) noexcept {
+        using Index = typename DefaultArch::Index;
         const auto tensor_size = static_args.basis.size();
         const auto n_tensors = get_batch_size(1, out);
 
         RPY_XLA_SUCCESS_OR_RETURN(zero_result_buffer(out, stream));
 
-        return select_strategy<Accum>(tensor_size, [&](auto strategy) {
-            using LaunchCfg = typename decltype(strategy)::LaunchConfig;
-            return rpp::ops::left_hs_adj_lmul(
-                strategy,
-                LaunchCfg{stream},
-                make_tensor_batch<Scalar, DefaultArch>(
-                    out, 0, static_args.basis.depth),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    integrator,
-                    static_args.integrator_min_degree,
-                    static_args.integrator_max_degree),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    integrand,
-                    static_args.integrand_min_degree,
-                    static_args.integrand_max_degree),
-                static_args.basis,
-                n_tensors);
-        });
+        return select_strategy<Accum>(
+            tensor_size,
+            n_tensors,
+            [&](auto strategy, int64_t offset, Index chunk_size) {
+                using LaunchCfg = typename decltype(strategy)::LaunchConfig;
+                return rpp::ops::left_hs_adj_lmul(
+                    strategy,
+                    LaunchCfg{stream},
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        out, 0, static_args.basis.depth, offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        integrator,
+                        static_args.integrator_min_degree,
+                        static_args.integrator_max_degree,
+                        offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        integrand,
+                        static_args.integrand_min_degree,
+                        static_args.integrand_max_degree,
+                        offset),
+                    static_args.basis,
+                    chunk_size);
+            });
     }
 };
 
@@ -85,9 +91,8 @@ cuda_dense_left_hs_adj_lmul_impl(cudaStream_t stream,
     }
 
     RPY_XLA_SUCCESS_OR_RETURN(check_batch_dims(1, out, integrator, integrand));
-
     RPY_XLA_SUCCESS_OR_RETURN(
-        check_batch_size<DefaultArch>(get_batch_size(1, out)));
+        check_batch_strides<DefaultArch>(out, integrator, integrand));
 
     return select_type_and_go<DenseLeftHSAdjLMulFunctor>(
         out->element_type(), out, integrator, integrand, static_args, stream);

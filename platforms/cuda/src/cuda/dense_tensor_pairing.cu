@@ -24,28 +24,34 @@ struct DenseTensorPairingFunctor {
                            ffi::AnyBuffer arg,
                            DenseTensorPairingStaticArgs static_args,
                            cudaStream_t stream) noexcept {
+        using Index = typename DefaultArch::Index;
         const auto tensor_size = static_args.basis.size();
         const auto batch_size = get_batch_size(0, out);
 
         RPY_XLA_SUCCESS_OR_RETURN(zero_result_buffer(out, stream));
 
-        return select_strategy<Accum>(tensor_size, [&](auto strategy) {
-            using LaunchCfg = typename decltype(strategy)::LaunchConfig;
-            return rpp::ops::tensor_pairing(
-                strategy,
-                LaunchCfg{stream},
-                make_scalar_batch<Scalar, DefaultArch>(out),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    func,
-                    static_args.fun_min_degree,
-                    static_args.fun_max_degree),
-                make_tensor_batch<Scalar, DefaultArch>(
-                    arg,
-                    static_args.arg_min_degree,
-                    static_args.arg_max_degree),
-                static_args.basis,
-                batch_size);
-        });
+        return select_strategy<Accum>(
+            tensor_size,
+            batch_size,
+            [&](auto strategy, int64_t offset, Index chunk_size) {
+                using LaunchCfg = typename decltype(strategy)::LaunchConfig;
+                return rpp::ops::tensor_pairing(
+                    strategy,
+                    LaunchCfg{stream},
+                    make_scalar_batch<Scalar, DefaultArch>(out, offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        func,
+                        static_args.fun_min_degree,
+                        static_args.fun_max_degree,
+                        offset),
+                    make_tensor_batch<Scalar, DefaultArch>(
+                        arg,
+                        static_args.arg_min_degree,
+                        static_args.arg_max_degree,
+                        offset),
+                    static_args.basis,
+                    chunk_size);
+            });
     }
 };
 
@@ -79,9 +85,8 @@ ffi::Error cuda_dense_tensor_pairing(cudaStream_t stream,
 
     RPY_XLA_SUCCESS_OR_RETURN(
         check_batch_dims(out->dimensions(), 1, functional, argument));
-
     RPY_XLA_SUCCESS_OR_RETURN(
-        check_batch_size<DefaultArch>(get_batch_size(0, out)));
+        check_batch_strides<DefaultArch>(functional, argument));
 
     return select_type_and_go<DenseTensorPairingFunctor>(
         out->element_type(), out, functional, argument, static_args, stream);
