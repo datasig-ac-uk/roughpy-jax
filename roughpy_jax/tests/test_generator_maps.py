@@ -12,7 +12,6 @@ import roughpy_jax as rpj
 from roughpy_jax.generator_maps import UNMAPPED, tensor_embedding
 from roughpy_jax.intervals import IntervalType, Partition, RealInterval
 
-# Fixed seed: tests need repeatable values, not randomness.
 SEED = 12345
 
 
@@ -36,8 +35,8 @@ def reference_tensor_embedding(
     its offset within that block; ``degree_begin`` gives the start of the block
     in the full tensor.
 
-    Deliberately straightforward unbatched version so each step is visible. Used
-    to check the real implementation in ``roughpy_jax.generator_maps``.
+    This is a straightforward unbatched implementation so each step is visible,
+    and used to check the real implementation in ``roughpy_jax.generator_maps``.
     """
 
     def word_offset(word, width):
