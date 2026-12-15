@@ -219,7 +219,8 @@ def test_empty_domain_keeps_only_degree_zero(embed_impl):
 def test_embedding_is_algebra_homomorphism(embed_impl, gen_map, out_width):
     # u(x y) == u(x) u(y). This checks an algebraic property rather than
     # individual coefficients, so it is independent of the indexing logic.
-    in_width, depth = len(gen_map), 3
+    in_width = len(gen_map)
+    depth = 3
     x = random_tensor(in_width, depth, seed=SEED)
     y = random_tensor(in_width, depth, seed=SEED + 1)  # differ from x
 
@@ -245,7 +246,8 @@ def test_embedding_preserves_lie_brackets(embed_impl, gen_map, out_width):
     # This follows from linearity and the homomorphism property, but is checked
     # directly because preserving the Lie bracket ensures the embedding also
     # respects the free Lie algebra structure.
-    in_width, depth = len(gen_map), 3
+    in_width = len(gen_map)
+    depth = 3
     x = random_tensor(in_width, depth, seed=SEED)
     y = random_tensor(in_width, depth, seed=SEED + 1)  # differ from x
 
@@ -274,7 +276,8 @@ def test_embedding_commutes_with_signature(embed_impl, gen_map, out_width):
     # S(i X) == i_*(S(X)): mapping a path's coordinates and then taking its
     # signature equals taking the signature and then embedding it. Coordinate
     # j of X becomes coordinate gen_map[j]; unmapped coordinates are dropped.
-    in_width, depth = len(gen_map), 3
+    in_width = len(gen_map)
+    depth = 3
     n_pieces = 4
     increments = (
         np.random.default_rng(SEED)
