@@ -615,9 +615,9 @@ def _compute_increment_stream_support(
 ) -> RealInterval:
     """Compute a resolution-aligned support containing all timestamps.
 
-    The endpoint excluded by ``interval_type`` is moved to the outer boundary
-    of the dyadic interval containing the corresponding extreme timestamp. The
-    included endpoint remains equal to the other extreme timestamp.
+    Padding is added to extrema that would be excluded by the ``interval_type``
+    to ensure that all observed timestamps lies inside the support. The
+    included end is set to the corresponding extrema.
 
     :param min_timestamp: Smallest timestamp in the input data.
     :param max_timestamp: Largest timestamp in the input data.
@@ -628,15 +628,14 @@ def _compute_increment_stream_support(
     """
     min_timestamp = jnp.asarray(min_timestamp, dtype=time_dtype)
     max_timestamp = jnp.asarray(max_timestamp, dtype=time_dtype)
+    pad = jnp.ldexp(max_timestamp - min_timestamp, -resolution)
 
     if interval_type == IntervalType.ClOpen:
         inf = min_timestamp
-        k = jnp.floor(jnp.ldexp(max_timestamp, resolution))
-        sup = jnp.ldexp(k + 1, -resolution).astype(time_dtype)
+        sup = max_timestamp + pad
     else:  # interval_type == IntervalType.OpenCl
         sup = max_timestamp
-        k = jnp.ceil(jnp.ldexp(min_timestamp, resolution))
-        inf = jnp.ldexp(k - 1, -resolution).astype(time_dtype)
+        inf = min_timestamp - pad
 
     return RealInterval(inf, sup, interval_type)
 
