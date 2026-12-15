@@ -255,6 +255,40 @@ def test_embedding_respects_composition(embed_impl, u_map, mid_width, v_map, out
 
 
 @pytest.mark.parametrize(
+    "width, n, m",
+    [
+        (2, 0, 3),  # zero shift first
+        (2, 3, 0),  # zero shift second
+        (3, 1, 2),
+        (1, 2, 2),
+    ],
+)
+def test_shifted_embeddings_compose(embed_impl, width, n, m):
+    # A shifted embedding i_N places an algebra into a contiguous block of a
+    # larger algebra by sending generator j to j + N. These embeddings are useful
+    # for combining computations that use separate blocks of generators.
+    #
+    # Shifts compose additively: placing an algebra after N generators and then
+    # shifting the result by M must be equivalent to placing it after N + M
+    # generators directly:
+    #
+    #     i_M(i_N(j)) = (j + N) + M = i_{N+M}(j)
+    #
+    # This test asserts the lifted tensor embeddings preserve this composition law.
+    def shift_embed(t, by):
+        in_width = t.basis.width
+        gen_map = [j + by for j in range(in_width)]
+        return embed_impl(t, gen_map=gen_map, out_width=in_width + by)
+
+    x = random_tensor(width, 3, seed=SEED)
+
+    two_steps = shift_embed(shift_embed(x, n), m)
+    one_step = shift_embed(x, n + m)
+
+    np.testing.assert_array_equal(two_steps.data, one_step.data)
+
+
+@pytest.mark.parametrize(
     "gen_map, out_width",
     [
         pytest.param([0, 0], 2, id="not-injective"),
