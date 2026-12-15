@@ -232,6 +232,37 @@ def test_embedding_is_algebra_homomorphism(embed_impl, gen_map, out_width):
 
 
 @pytest.mark.parametrize(
+    "gen_map, out_width",
+    [
+        ([0, 1], 2),  # identity map
+        ([2, 0], 3),  # both inputs mapped to one of three (0->2, 1->0)
+        ([1, UNMAPPED, 0], 2),  # partial map
+    ],
+)
+def test_embedding_preserves_lie_brackets(embed_impl, gen_map, out_width):
+    # u([x, y]) == [u(x), u(y)] where [x, y] = xy - yx is the commutator.
+    # This follows from linearity and the homomorphism property, but is checked
+    # directly because preserving the Lie bracket ensures the embedding also
+    # respects the free Lie algebra structure.
+    in_width, depth = len(gen_map), 3
+    x = random_tensor(in_width, depth, seed=SEED)
+    y = random_tensor(in_width, depth, seed=SEED + 1)  # differ from x
+
+    def u(t):
+        return embed_impl(t, gen_map=gen_map, out_width=out_width)
+
+    def bracket(a, b):
+        # The Lie bracket is the commutator [a, b] = ab - ba.
+        data = rpj.ft_mul(a, b).data - rpj.ft_mul(b, a).data
+        return rpj.FreeTensor(data, a.basis)
+
+    lhs = u(bracket(x, y))
+    rhs = bracket(u(x), u(y))
+
+    np.testing.assert_allclose(lhs.data, rhs.data, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize(
     "u_map, mid_width, v_map, out_width",
     [
         ([2, 0], 3, [1, UNMAPPED, 0], 2),  # composite [0, 1]
