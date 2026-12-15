@@ -95,6 +95,7 @@ from .dense_algebra import (
     to_dual,
     zero_like,
 )
+from .generator_maps import UNMAPPED, tensor_embedding
 from .streams import (
     LieIncrementStream,
     PiecewiseAbelianStream,
@@ -113,6 +114,7 @@ if os.environ.get("ROUGHPY_JAX_DISABLE_PLUGIN_AUTOLOAD") != "1":
     _load_plugins()
 
 __all__ = [
+    "UNMAPPED",
     "DegreeView",
     "DenseFreeTensor",
     "DenseLie",
@@ -197,6 +199,7 @@ __all__ = [
     "st_mul_derivative",
     "stack",
     "swapaxes",
+    "tensor_embedding",
     "tensor_pairing",
     "tensor_pairing_adjoint_derivative",
     "tensor_pairing_derivative",

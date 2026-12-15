@@ -179,6 +179,12 @@ def tensor_embedding(
     cannot map to the same output generator. Tensor depth and any batch dimensions
     are preserved.
 
+    Usage, embedding a width-2 tensor into width 3 and dropping generator 1::
+
+        x = rpj.DenseFreeTensor(data, rpj.TensorBasis(2, depth))
+        y = rpj.tensor_embedding(x, gen_map=[2, rpj.UNMAPPED], out_width=3)
+        # y.basis == rpj.TensorBasis(3, depth)
+
     :param tensor: Input tensor, possibly batched.
     :param gen_map: Output generator for each input generator, or ``UNMAPPED``.
     :param out_width: Width of the output tensor basis.
