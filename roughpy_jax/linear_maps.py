@@ -109,3 +109,39 @@ def tensor_lift(tensor: DenseTensor, matrix: ArrayLike) -> DenseTensor:
 
     out_data = jnp.concatenate(blocks, axis=-1)
     return type(tensor)(out_data, out_basis)
+
+
+def tensor_scale_lift(tensor: DenseTensor, scalar: ArrayLike) -> DenseTensor:
+    """
+    Lift scalar multiplication on generators to the tensor algebra.
+
+    This is ``tensor_lift(tensor, scalar * I)`` without the matrix work. The
+    map ``v -> λ v`` on generators lifts to multiplying each degree-k word by
+    ``λ^k``, because every one of its k letters is scaled by ``λ``:
+
+        T(λI)(x) = sum_k λ^k x_k.
+
+    Degree zero is unchanged (``λ^0 = 1``), so ``λ = 0`` keeps only the
+    scalar part. The basis, depth and any batch dimensions are preserved.
+
+    :param tensor: Input tensor, possibly batched.
+    :param scalar: The scalar ``λ``, a single value (not batched).
+    :return: Tensor of the same type and basis.
+    """
+    basis = tensor.basis
+    data = tensor.data
+    scalar = jnp.asarray(scalar, dtype=data.dtype)
+
+    if scalar.ndim != 0:
+        raise ValueError(f"scalar must be a single value, got shape {scalar.shape}")
+
+    blocks = [data[..., :1]]  # degree 0 is unchanged
+
+    # depth is static, so this loop unrolls under jit.
+    for degree in range(1, basis.depth + 1):
+        begin, end = basis.degree_begin[degree : degree + 2]
+        factor = scalar**degree
+        blocks.append(factor * data[..., begin:end])
+
+    out_data = jnp.concatenate(blocks, axis=-1)
+    return type(tensor)(out_data, basis)

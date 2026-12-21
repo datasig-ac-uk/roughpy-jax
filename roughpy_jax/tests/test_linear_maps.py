@@ -6,7 +6,7 @@ import pytest
 from numpy.typing import ArrayLike
 
 import roughpy_jax as rpj
-from roughpy_jax.linear_maps import tensor_lift
+from roughpy_jax.linear_maps import tensor_lift, tensor_scale_lift
 
 SEED = 12345
 
@@ -245,3 +245,47 @@ def test_batched_matches_each_element(rpj_batch):
     for element_in, element_out in zip(flat_in, flat_out, strict=True):
         expected = reference_tensor_lift(rpj.FreeTensor(element_in, in_basis), matrix)
         assert_tensors_close(rpj.FreeTensor(element_out, out_basis), expected)
+
+
+@pytest.mark.parametrize("scalar", [0.0, 1.0, -1.0, 2.5])
+def test_scale_matches_dense_lift(scalar):
+    # T(λI)(x) = sum_k λ^k x_k: scaling each letter by λ scales a degree-k
+    # word by λ^k. tensor_scale must agree with the dense lift of λI.
+    width = 2
+    in_tensor = random_tensor(width, 3, seed=SEED)
+    matrix = scalar * np.eye(width, dtype=np.float32)
+
+    result = tensor_scale_lift(in_tensor, scalar)
+
+    assert_tensors_close(result, tensor_lift(in_tensor, matrix))
+
+
+def test_scale_by_zero_keeps_only_degree_0():
+    # λ = 0: λ^0 = 1 keeps the scalar part, λ^k = 0 clears every degree k >= 1.
+    in_tensor = labelled_tensor(2, 3)
+
+    result = tensor_scale_lift(in_tensor, 0.0)
+
+    expected = np.zeros_like(in_tensor.data)
+    expected[0] = in_tensor.data[0]
+    np.testing.assert_array_equal(result.data, expected)
+
+
+def test_scale_known_example():
+    # Width 2, depth 2, λ = 2: degree 0 x1, degree 1 x2, degree 2 x4.
+    #   1: 10
+    #   e0 e1: 11 12
+    #   e00 e01 e10 e11: 13 14 15 16
+    in_tensor = labelled_tensor(2, 2)
+
+    result = tensor_scale_lift(in_tensor, 2.0)
+
+    expected = np.array([10, 22, 24, 52, 56, 60, 64], dtype=np.float32)
+    np.testing.assert_array_equal(result.data, expected)
+
+
+def test_scale_non_scalar_raises():
+    in_tensor = random_tensor(2, 2, seed=SEED)
+
+    with pytest.raises(ValueError):
+        tensor_scale_lift(in_tensor, np.ones(2, dtype=np.float32))
