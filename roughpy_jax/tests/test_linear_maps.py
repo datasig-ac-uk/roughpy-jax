@@ -6,6 +6,7 @@ import pytest
 from numpy.typing import ArrayLike
 
 import roughpy_jax as rpj
+from roughpy_jax.linear_maps import tensor_lift
 
 SEED = 12345
 
@@ -95,6 +96,7 @@ def random_tensor(width: int, depth: int, seed: int) -> rpj.FreeTensor:
 @pytest.fixture(
     params=[
         reference_tensor_lift,
+        tensor_lift,
     ],
     ids=lambda f: f.__name__,
 )
