@@ -5,7 +5,14 @@ A linear map ``A: U -> V`` is a ``dim V x dim U`` matrix acting on the
 degree-one generators. Its lift ``T(A)`` applies ``A ⊗ ... ⊗ A`` (k factors)
 to the degree-k part of a tensor and leaves the degree-zero scalar unchanged.
 
-The implementation works degree by degree, like ``generator_maps``. A degree-k
+- ``tensor_lift(tensor, matrix)`` lifts a general matrix ``A``.
+- ``tensor_scale_lift(tensor, scalar)`` lifts ``A = λI`` cheaply, by scaling
+  the degree-k part by ``λ^k``.
+
+Because the signature of a path ``X`` satisfies ``S(A X) = T(A)(S(X))``, these
+transform a signature directly, without recomputing it from the path.
+
+The implementation of ``tensor_lift`` works degree by degree, like ``generator_maps``. A degree-k
 coefficient block is reshaped into a k-dimensional array, one axis for each
 letter of a word, and ``A`` is contracted into each axis in turn. The Kronecker
 power ``A^⊗k`` is never formed.
@@ -39,7 +46,21 @@ def tensor_lift(tensor: DenseTensor, matrix: ArrayLike) -> DenseTensor:
     column ``j`` is the image of input generator ``j``.
 
     Degree zero is unchanged. The tensor depth and any batch dimensions are
-    preserved.
+    preserved. ``matrix`` may be traced, so it can be differentiated, batched
+    with ``jax.vmap`` or passed to a jitted function as an ordinary argument.
+
+    The signature of a mapped path is the lifted signature,
+    ``S(A X) = T(A)(S(X))``. For example, to rotate a 2-D path by 45 degrees
+    without recomputing its signature::
+
+        theta = np.pi / 4
+        rotation = np.array([
+            [np.cos(theta), -np.sin(theta)],
+            [np.sin(theta), np.cos(theta)],
+        ])
+
+        # sig is the signature of a 2-D path, e.g. from rpj.signature
+        rotated_sig = rpj.tensor_lift(sig, rotation)
 
     :param tensor: Input tensor, possibly batched.
     :param matrix: Matrix of the linear map, shape ``(out_width, in_width)``.
@@ -123,6 +144,10 @@ def tensor_scale_lift(tensor: DenseTensor, scalar: ArrayLike) -> DenseTensor:
 
     Degree zero is unchanged (``λ^0 = 1``), so ``λ = 0`` keeps only the
     scalar part. The basis, depth and any batch dimensions are preserved.
+
+    For example, the signature of a path scaled by 2 is::
+
+        scaled_sig = rpj.tensor_scale_lift(sig, 2.0)
 
     :param tensor: Input tensor, possibly batched.
     :param scalar: The scalar ``λ``, a single value (not batched).

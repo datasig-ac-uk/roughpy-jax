@@ -96,6 +96,7 @@ from .dense_algebra import (
     zero_like,
 )
 from .generator_maps import UNMAPPED, tensor_embedding
+from .linear_maps import tensor_lift, tensor_scale_lift
 from .streams import (
     LieIncrementStream,
     PiecewiseAbelianStream,
@@ -200,9 +201,11 @@ __all__ = [
     "stack",
     "swapaxes",
     "tensor_embedding",
+    "tensor_lift",
     "tensor_pairing",
     "tensor_pairing_adjoint_derivative",
     "tensor_pairing_derivative",
+    "tensor_scale_lift",
     "tensor_to_lie",
     "tensor_to_lie_adjoint_derivative",
     "tensor_to_lie_derivative",
