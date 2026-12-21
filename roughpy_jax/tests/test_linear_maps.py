@@ -93,6 +93,19 @@ def random_tensor(width: int, depth: int, seed: int) -> rpj.FreeTensor:
     return rpj.FreeTensor(data.astype(np.float32), basis)
 
 
+def random_matrix(out_width: int, in_width: int, seed: int) -> np.ndarray:
+    """Matrix of a random linear map R^in_width -> R^out_width."""
+    data = np.random.default_rng(seed).standard_normal((out_width, in_width))
+    return data.astype(np.float32)
+
+
+def assert_tensors_close(actual: rpj.FreeTensor, expected: rpj.FreeTensor):
+    """Same basis and coefficients equal up to float32 rounding."""
+    assert actual.basis.width == expected.basis.width
+    assert actual.basis.depth == expected.basis.depth
+    np.testing.assert_allclose(actual.data, expected.data, rtol=1e-5, atol=1e-5)
+
+
 @pytest.fixture(
     params=[
         reference_tensor_lift,
@@ -156,3 +169,79 @@ def test_wrong_matrix_shape_raises(lift_impl):
 
     with pytest.raises(ValueError):
         lift_impl(in_tensor, np.ones((3, 3), dtype=np.float32))
+
+
+@pytest.mark.parametrize("width", [1, 2, 3])
+def test_identity(lift_impl, width):
+    # T(I) = I: the identity map on generators lifts to the identity on
+    # every degree, because I ⊗ ... ⊗ I = I.
+    in_tensor = random_tensor(width, 3, seed=SEED)
+    identity = np.eye(width, dtype=np.float32)
+
+    result = lift_impl(in_tensor, identity)
+
+    assert_tensors_close(result, in_tensor)
+
+
+@pytest.mark.parametrize("in_width, out_width", [(2, 3), (3, 2)])
+def test_homomorphism(lift_impl, in_width, out_width):
+    # T(A)(x y) = T(A)(x) T(A)(y): the lifted map preserves the tensor product.
+    #
+    # On words: T(A)(e_u ⊗ e_v) = T(A)(e_u) ⊗ T(A)(e_v), because A acts on
+    # each letter independently. Linearity extends this to all tensors.
+    #
+    # Both sides use the same depth. Truncation is safe because T(A) keeps
+    # each degree in place, and (x y)_k = sum_{i+j=k} x_i y_j only uses
+    # degrees <= k, so nothing dropped by truncation is needed.
+    depth = 3
+    x = random_tensor(in_width, depth, seed=SEED)
+    y = random_tensor(in_width, depth, seed=SEED + 1)
+    matrix = random_matrix(out_width, in_width, seed=SEED + 2)
+
+    lift_of_product = lift_impl(rpj.ft_mul(x, y), matrix)
+    product_of_lifts = rpj.ft_mul(lift_impl(x, matrix), lift_impl(y, matrix))
+
+    assert_tensors_close(lift_of_product, product_of_lifts)
+
+
+def test_composition(lift_impl):
+    # T(B A) = T(B) ∘ T(A) for A: U -> V and B: V -> W.
+    #
+    # Degree k: (B A)^{⊗k} = B^{⊗k} A^{⊗k}, because the Kronecker product
+    # satisfies (B ⊗ B)(A ⊗ A) = (B A) ⊗ (B A).
+    #
+    # Three different widths (2 -> 3 -> 4) so a transposed matrix or a
+    # swapped width would show up as a shape error.
+    u_width, v_width, w_width = 2, 3, 4
+    x = random_tensor(u_width, 3, seed=SEED)
+    a = random_matrix(v_width, u_width, seed=SEED + 1)
+    b = random_matrix(w_width, v_width, seed=SEED + 2)
+
+    lift_of_composite = lift_impl(x, b @ a)
+    composite_of_lifts = lift_impl(lift_impl(x, a), b)
+
+    assert_tensors_close(lift_of_composite, composite_of_lifts)
+
+
+def test_batched_matches_each_element(rpj_batch):
+    # Production only: the reference handles one tensor at a time.
+    #
+    # Batch axes lead, so the letter axes of each degree block are offset by
+    # the number of batch axes. rpj_batch covers no batch (), an empty batch
+    # (0,), and one, two and three batch axes.
+    in_basis = rpj.TensorBasis(2, 3)
+    data = rpj_batch.rng_uniform(-1.0, 1.0, in_basis.size(), np.float32)
+    in_tensor = rpj.FreeTensor(data, in_basis)
+    matrix = random_matrix(3, 2, seed=SEED)
+
+    result = tensor_lift(in_tensor, matrix)
+
+    out_basis = rpj.TensorBasis(3, 3)
+    assert result.data.shape == (*rpj_batch.shape, out_basis.size())
+
+    # Lift each element of the batch on its own and compare.
+    flat_in = np.asarray(data).reshape(-1, in_basis.size())
+    flat_out = np.asarray(result.data).reshape(-1, out_basis.size())
+    for element_in, element_out in zip(flat_in, flat_out, strict=True):
+        expected = reference_tensor_lift(rpj.FreeTensor(element_in, in_basis), matrix)
+        assert_tensors_close(rpj.FreeTensor(element_out, out_basis), expected)

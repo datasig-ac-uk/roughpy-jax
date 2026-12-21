@@ -103,8 +103,9 @@ def tensor_lift(tensor: DenseTensor, matrix: ArrayLike) -> DenseTensor:
             block = jnp.moveaxis(block, -1, axis)
 
         # Flatten the letter axes back to row-major flat storage, matching the
-        # basis word order (the last letter changes most frequently).
-        blocks.append(block.reshape((*batch_shape, -1)))
+        # basis word order (the last letter changes most frequently). The size
+        # is explicit because -1 cannot be inferred for an empty batch (0,).
+        blocks.append(block.reshape((*batch_shape, out_basis.width**degree)))
 
     out_data = jnp.concatenate(blocks, axis=-1)
     return type(tensor)(out_data, out_basis)
