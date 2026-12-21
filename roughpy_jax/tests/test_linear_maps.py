@@ -6,6 +6,7 @@ import pytest
 from numpy.typing import ArrayLike
 
 import roughpy_jax as rpj
+from roughpy_jax.intervals import IntervalType, Partition, RealInterval
 from roughpy_jax.linear_maps import tensor_lift, tensor_scale_lift
 
 SEED = 12345
@@ -104,6 +105,28 @@ def assert_tensors_close(actual: rpj.FreeTensor, expected: rpj.FreeTensor):
     assert actual.basis.width == expected.basis.width
     assert actual.basis.depth == expected.basis.depth
     np.testing.assert_allclose(actual.data, expected.data, rtol=1e-5, atol=1e-5)
+
+
+def path_signature(increments: np.ndarray, depth: int) -> rpj.FreeTensor:
+    """
+    Signature of the piecewise linear path with the given increments.
+
+    As in test_embedding_commutes_with_signature, each straight segment is
+    one abelian piece of a stream over [k, k+1).
+    """
+    n_pieces, width = increments.shape
+    lie_basis = rpj.LieBasis(width, depth)
+
+    # A straight segment's log-signature contains only its degree-one
+    # displacement; higher-degree Lie-bracket coordinates are zero.
+    data = np.zeros((n_pieces, lie_basis.size()), dtype=np.float32)
+    data[:, :width] = increments
+
+    partition = Partition([float(k) for k in range(n_pieces + 1)], IntervalType.ClOpen)
+    stream = rpj.piecewise_abelian_stream_from_data(rpj.Lie(data, lie_basis), partition)
+    return rpj.signature(
+        stream, RealInterval(0.0, float(n_pieces), IntervalType.ClOpen)
+    )
 
 
 @pytest.fixture(
@@ -289,3 +312,45 @@ def test_scale_non_scalar_raises():
 
     with pytest.raises(ValueError):
         tensor_scale_lift(in_tensor, np.ones(2, dtype=np.float32))
+
+
+@pytest.mark.parametrize("in_width, out_width", [(2, 3), (3, 2)])
+def test_signature(lift_impl, in_width, out_width):
+    # S(A X) = T(A)(S(X)): mapping the path by A before taking its signature
+    # gives the same result as lifting A onto the signature afterwards.
+    #
+    # Each degree-k signature term contains k increments. Mapping the path sends
+    # each increment dX -> A dX, so its degree-k signature is transformed by
+    # A ⊗ ... ⊗ A, exactly T(A) at degree k.
+    depth = 3
+    n_pieces = 4
+    increments = (
+        np.random.default_rng(SEED)
+        .standard_normal((n_pieces, in_width))
+        .astype(np.float32)
+    )
+    matrix = random_matrix(out_width, in_width, seed=SEED + 1)
+
+    # Row-vector increments, so A dX for each row is increments @ A^T.
+    signature_of_mapped_path = path_signature(increments @ matrix.T, depth)
+    lift_of_signature = lift_impl(path_signature(increments, depth), matrix)
+
+    assert_tensors_close(signature_of_mapped_path, lift_of_signature)
+
+
+@pytest.mark.parametrize("in_width, out_width", [(2, 3), (3, 2)])
+def test_exponential(lift_impl, in_width, out_width):
+    # T(A)(exp x) = exp(T(A)(x)) for x a Lie element embedded as a tensor.
+    #
+    # exp x = sum_n x^n / n!, and T(A) is a linear homomorphism that fixes
+    # the unit, so it passes through every power and therefore through exp.
+    depth = 3
+    lie_basis = rpj.LieBasis(in_width, depth)
+    lie_data = np.random.default_rng(SEED).standard_normal(lie_basis.size())
+    x = rpj.lie_to_tensor(rpj.Lie(lie_data.astype(np.float32), lie_basis))
+    matrix = random_matrix(out_width, in_width, seed=SEED + 1)
+
+    lift_of_exp = lift_impl(rpj.ft_exp(x), matrix)
+    exp_of_lift = rpj.ft_exp(lift_impl(x, matrix))
+
+    assert_tensors_close(lift_of_exp, exp_of_lift)
