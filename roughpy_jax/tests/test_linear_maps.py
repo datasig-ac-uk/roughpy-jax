@@ -6,6 +6,7 @@ import pytest
 from numpy.typing import ArrayLike
 
 import roughpy_jax as rpj
+from roughpy_jax.generator_maps import UNMAPPED, tensor_embedding
 from roughpy_jax.intervals import IntervalType, Partition, RealInterval
 from roughpy_jax.linear_maps import tensor_lift, tensor_scale_lift
 
@@ -354,3 +355,37 @@ def test_exponential(lift_impl, in_width, out_width):
     exp_of_lift = rpj.ft_exp(lift_impl(x, matrix))
 
     assert_tensors_close(lift_of_exp, exp_of_lift)
+
+
+@pytest.mark.parametrize(
+    "gen_map, out_width",
+    [
+        ([2, 0], 3),  # embedding 2 -> 3
+        ([1, 2, 0], 3),  # permutation 3 -> 3
+        ([1, UNMAPPED, 0], 2),  # partial map 3 -> 2
+    ],
+    ids=["embedding", "permutation", "partial"],
+)
+def test_matches_tensor_embedding(lift_impl, gen_map, out_width):
+    # tensor_embedding lifts a map that sends each generator to one generator
+    # (or to zero, for UNMAPPED). That is the special case of the linear lift
+    # whose matrix has 0/1 entries, at most one 1 per column.
+    #
+    # For example, gen_map [2, 0] with out_width 3 is
+    #       | 0 1 |
+    #   P = | 0 0 |
+    #       | 1 0 |
+    # so P e0 = e2 and P e1 = e0, and word (0, 1) maps to (2, 0) in both.
+    in_tensor = random_tensor(len(gen_map), 3, seed=SEED)
+
+    # Column j is the image of input generator j: a single 1 in row gen_map[j],
+    # or all zeros where gen_map[j] is UNMAPPED.
+    matrix = np.zeros((out_width, len(gen_map)), dtype=np.float32)
+    for j, target in enumerate(gen_map):
+        if target != UNMAPPED:
+            matrix[target, j] = 1
+
+    lifted = lift_impl(in_tensor, matrix)
+    embedded = tensor_embedding(in_tensor, gen_map, out_width)
+
+    assert_tensors_close(lifted, embedded)
