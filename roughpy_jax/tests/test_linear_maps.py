@@ -1,6 +1,8 @@
 from itertools import product
 from math import prod
 
+import jax
+import jax.numpy as jnp
 import numpy as np
 import pytest
 from numpy.typing import ArrayLike
@@ -88,17 +90,21 @@ def labelled_tensor(width: int, depth: int) -> rpj.FreeTensor:
     return rpj.FreeTensor(np.arange(basis.size(), dtype=np.float32) + 10, basis)
 
 
-def random_tensor(width: int, depth: int, seed: int) -> rpj.FreeTensor:
+def random_tensor(
+    width: int, depth: int, seed: int, dtype=np.float32
+) -> rpj.FreeTensor:
     """Tensor with seeded random coefficients, for when values don't matter."""
     basis = rpj.TensorBasis(width, depth)
     data = np.random.default_rng(seed).standard_normal(basis.size())
-    return rpj.FreeTensor(data.astype(np.float32), basis)
+    return rpj.FreeTensor(data.astype(dtype), basis)
 
 
-def random_matrix(out_width: int, in_width: int, seed: int) -> np.ndarray:
+def random_matrix(
+    out_width: int, in_width: int, seed: int, dtype=np.float32
+) -> np.ndarray:
     """Matrix of a random linear map R^in_width -> R^out_width."""
     data = np.random.default_rng(seed).standard_normal((out_width, in_width))
-    return data.astype(np.float32)
+    return data.astype(dtype)
 
 
 def assert_tensors_close(actual: rpj.FreeTensor, expected: rpj.FreeTensor):
@@ -389,3 +395,143 @@ def test_matches_tensor_embedding(lift_impl, gen_map, out_width):
     embedded = tensor_embedding(in_tensor, gen_map, out_width)
 
     assert_tensors_close(lifted, embedded)
+
+
+# ---------------------------------------------------------------------------
+# Production-only: JAX transformations and gradients
+# ---------------------------------------------------------------------------
+
+
+def kron_lift_data(data: jax.Array, matrix: jax.Array, basis) -> jax.Array:
+    """
+    Differentiable test reference using explicit Kronecker powers.
+
+    ``reference_tensor_lift`` provides an independent reference for values but
+    is not JAX-differentiable, so this version is written in jnp to let JAX
+    differentiate through A. It follows the mathematical definition directly:
+
+        degree k block -> A^⊗k @ block.
+
+    This is independent of the production mode-wise implementation, which
+    never forms A^⊗k. It forms the Kronecker products explicitly, so it is
+    only practical for the small tensors used in tests.
+    """
+    blocks = [data[:1]]  # degree 0 is unchanged
+    kron_power = jnp.ones((1, 1), dtype=data.dtype)
+    for degree in range(1, basis.depth + 1):
+        kron_power = jnp.kron(kron_power, matrix)  # A^⊗degree
+        begin, end = basis.degree_begin[degree : degree + 2]
+        blocks.append(kron_power @ data[begin:end])
+    return jnp.concatenate(blocks)
+
+
+def test_jit_matches_eager(rpj_dtype):
+    # JIT compilation should produce the same result as eager execution.
+    x = random_tensor(2, 3, seed=SEED, dtype=rpj_dtype)
+    matrix = random_matrix(3, 2, seed=SEED + 1, dtype=rpj_dtype)
+
+    eager = tensor_lift(x, matrix)
+    jitted = jax.jit(tensor_lift)(x, matrix)
+    np.testing.assert_allclose(jitted.data, eager.data, rtol=1e-5, atol=1e-5)
+
+    eager = tensor_scale_lift(x, 2.5)
+    jitted = jax.jit(tensor_scale_lift)(x, 2.5)
+    np.testing.assert_allclose(jitted.data, eager.data, rtol=1e-5, atol=1e-5)
+
+
+def test_vmap_over_tensors_matches_batched():
+    # Check JAX batching and tensor_lift's explicit batching work together.
+    # Mapping axis 0 of (2, 3, size) means tensor_lift logically sees
+    # (3, size), handling the inner batch axis while vmap handles the outer.
+    # This should match passing both batch dimensions directly.
+    basis = rpj.TensorBasis(2, 3)
+    data = np.random.default_rng(SEED).standard_normal((2, 3, basis.size()))
+    data = data.astype(np.float32)
+    matrix = random_matrix(3, 2, seed=SEED + 1)
+
+    def lift_data(d):
+        return tensor_lift(rpj.FreeTensor(d, basis), matrix).data
+
+    vmapped = jax.vmap(lift_data)(data)
+    batched = tensor_lift(rpj.FreeTensor(data, basis), matrix).data
+    np.testing.assert_allclose(vmapped, batched, rtol=1e-6)
+
+
+def test_vjp_is_transpose(rpj_dtype):
+    # With A fixed, tensor_lift is a linear map x -> M x, so its VJP maps an
+    # output cotangent c back to M^T c.
+    in_basis = rpj.TensorBasis(2, 2)
+    out_basis = rpj.TensorBasis(3, 2)
+    x = random_tensor(2, 2, seed=SEED, dtype=rpj_dtype)
+    matrix = random_matrix(3, 2, seed=SEED + 1, dtype=rpj_dtype)
+    cotangent = random_tensor(3, 2, seed=SEED + 2, dtype=rpj_dtype).data
+
+    def lift_data(data):
+        return tensor_lift(rpj.FreeTensor(data, in_basis), matrix).data
+
+    _, vjp = jax.vjp(lift_data, x.data)
+    (actual,) = vjp(cotangent)
+
+    # Build the explicit matrix M from the reference implementation: applying
+    # a linear map to each input basis vector gives the corresponding column of M.
+    unit_vectors = np.eye(in_basis.size(), dtype=rpj_dtype)
+    m = np.stack(
+        [
+            reference_tensor_lift(rpj.FreeTensor(e, in_basis), matrix).data
+            for e in unit_vectors
+        ],
+        axis=1,
+    )
+    assert m.shape == (out_basis.size(), in_basis.size())
+    np.testing.assert_allclose(actual, m.T @ cotangent, rtol=1e-5, atol=1e-5)
+
+
+def test_grad_with_respect_to_matrix(rpj_dtype):
+    # Check differentiation with respect to the map A. Since tensor_lift returns
+    # an array, take its inner product with a fixed cotangent c to get the scalar
+    # function <c, T(A)x> required by grad. Compare both its value and gradient
+    # with the Kronecker reference implementation.
+    x = random_tensor(2, 3, seed=SEED, dtype=rpj_dtype)
+    matrix = random_matrix(3, 2, seed=SEED + 1, dtype=rpj_dtype)
+    cotangent = random_tensor(3, 3, seed=SEED + 2, dtype=rpj_dtype).data
+
+    def production(a):
+        return jnp.vdot(cotangent, tensor_lift(x, a).data)
+
+    def reference(a):
+        # Differentiable equivalent of reference_tensor_lift, using explicit
+        # Kronecker powers so JAX can differentiate through A.
+        return jnp.vdot(cotangent, kron_lift_data(x.data, a, x.basis))
+
+    value, grad = jax.value_and_grad(production)(matrix)
+    expected_value, expected_grad = jax.value_and_grad(reference)(matrix)
+
+    np.testing.assert_allclose(value, expected_value, rtol=1e-5)
+    np.testing.assert_allclose(grad, expected_grad, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("derivative", [jax.jacfwd, jax.jacrev], ids=["fwd", "rev"])
+@pytest.mark.parametrize("scalar", [0.0, -1.5])
+def test_scale_derivative(rpj_dtype, derivative, scalar):
+    # Check both forward- and reverse-mode differentiation with respect to λ.
+    # At degree k, the lift scales x_k by λ^k, whose derivative is
+    # k λ^(k-1) x_k. Degree zero is independent of λ.
+    #
+    # λ = 0 also guards against NaN gradients from accidentally including
+    # degree zero in a vectorised λ ** degrees implementation.
+    x = random_tensor(2, 3, seed=SEED, dtype=rpj_dtype)
+    basis = x.basis
+
+    actual = derivative(lambda s: tensor_scale_lift(x, s).data)(
+        jnp.asarray(scalar, dtype=rpj_dtype)
+    )
+
+    # Compute the expected derivative directly from d/dλ (λ^k x_k).
+    expected = np.zeros(basis.size(), dtype=rpj_dtype)
+    for degree in range(1, basis.depth + 1):
+        begin, end = basis.degree_begin[degree : degree + 2]
+        factor = degree * scalar ** (degree - 1)
+        expected[begin:end] = factor * np.asarray(x.data[begin:end])
+
+    assert not np.any(np.isnan(actual))
+    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-6)
