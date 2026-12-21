@@ -87,8 +87,6 @@ def tensor_lift(tensor: DenseTensor, matrix: ArrayLike) -> DenseTensor:
     blocks = [data[..., :1]]  # degree 0 is unchanged
 
     # Apply A as a mode-wise tensor-matrix product (n-mode product).
-    # A degree-k block has one axis per letter of the word. Apply A to each
-    # letter in turn, replacing an input-width axis with an output-width axis.
     # depth is static, so these loops unroll under jit.
     for degree in range(1, in_basis.depth + 1):
         # Reshape the flat degree-k block into k letter axes. For example,
